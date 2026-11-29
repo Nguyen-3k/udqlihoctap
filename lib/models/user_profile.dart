@@ -97,12 +97,26 @@ class UserProfile {
     'alarm_dawn',
     'alarm_school_bell',
     'alarm_energetic',
+    // 6 sound mới (Game, Funny, Electronic)
+    'alarm_8bit_coin',
+    'alarm_level_up',
+    'alarm_arcade_start',
+    'alarm_funny_boing',
+    'alarm_laser_pulse',
+    'alarm_scifi_radar',
     'none',
   };
   static const Set<String> validBreakSoundIds = {
     'break_windchime',
     'break_waterdrop',
     'break_marimba',
+    // 6 sound mới (Funny, Nature, Electronic)
+    'break_cute_bloop',
+    'break_squeaky_toy',
+    'break_morning_birds',
+    'break_soft_rain',
+    'break_ocean_waves',
+    'break_digital_chime',
     'none',
   };
   static const Set<String> validBreakPresetIds = {
@@ -137,6 +151,7 @@ class UserProfile {
   final bool notifySessionStart;
   final bool notifyBreakStart;
   final bool notifyBreakEnd;
+  final bool notifyDailyMotivation;
 
   /// Giới hạn học tham khảo mỗi ngày dành riêng cho Smart Rescheduling G9.0.
   /// KHÔNG dùng để giới hạn hoặc tự dừng Study Timer.
@@ -165,6 +180,7 @@ class UserProfile {
     this.notifySessionStart = true,
     this.notifyBreakStart = true,
     this.notifyBreakEnd = true,
+    this.notifyDailyMotivation = false,
     this.dailyStudyLimitMinutes = defaultDailyStudyLimitMinutes,
   });
 
@@ -286,6 +302,7 @@ class UserProfile {
     bool? notifySessionStart,
     bool? notifyBreakStart,
     bool? notifyBreakEnd,
+    bool? notifyDailyMotivation,
     int? dailyStudyLimitMinutes,
   }) {
     return UserProfile(
@@ -311,6 +328,8 @@ class UserProfile {
       notifySessionStart: notifySessionStart ?? this.notifySessionStart,
       notifyBreakStart: notifyBreakStart ?? this.notifyBreakStart,
       notifyBreakEnd: notifyBreakEnd ?? this.notifyBreakEnd,
+      notifyDailyMotivation:
+          notifyDailyMotivation ?? this.notifyDailyMotivation,
       dailyStudyLimitMinutes:
           dailyStudyLimitMinutes ?? this.dailyStudyLimitMinutes,
     );
@@ -340,6 +359,7 @@ class UserProfile {
       'notify_session_start': notifySessionStart ? 1 : 0,
       'notify_break_start': notifyBreakStart ? 1 : 0,
       'notify_break_end': notifyBreakEnd ? 1 : 0,
+      'notify_daily_motivation': notifyDailyMotivation ? 1 : 0,
       'daily_study_limit_minutes': dailyStudyLimitMinutes,
     };
   }
@@ -410,6 +430,7 @@ class UserProfile {
       notifySessionStart: _parseBool(map['notify_session_start'], true),
       notifyBreakStart: _parseBool(map['notify_break_start'], true),
       notifyBreakEnd: _parseBool(map['notify_break_end'], true),
+      notifyDailyMotivation: _parseBool(map['notify_daily_motivation'], false),
       dailyStudyLimitMinutes: _parseInt(
         map['daily_study_limit_minutes'],
         defaultDailyStudyLimitMinutes,

@@ -214,6 +214,7 @@ void main() {
         await tester.pumpWidget(
           MaterialApp(
             home: Scaffold(
+              appBar: AppBar(title: const Text('Môn học')),
               body: SubjectsScreen(
                 subjects: subjects,
                 tasks: tasks,
@@ -231,7 +232,7 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        expect(find.text('Môn học của tôi'), findsOneWidget);
+        expect(find.text('Môn học'), findsOneWidget);
         expect(find.text('Toán cao cấp'), findsWidgets);
         // Môn Toán có 2 việc, 1 hoàn thành -> "1/2 việc đã hoàn thành" & "50%"
         expect(find.text('1/2 việc đã hoàn thành'), findsOneWidget);
@@ -484,6 +485,7 @@ void main() {
         await tester.pumpWidget(
           MaterialApp(
             home: Scaffold(
+              appBar: AppBar(title: const Text('Môn học')),
               body: SubjectsScreen(
                 subjects: subjects,
                 tasks: const [],
@@ -501,7 +503,7 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        expect(find.text('Môn học của tôi'), findsOneWidget);
+        expect(find.text('Môn học'), findsOneWidget);
         expect(find.textContaining('Quản lý 1 môn học'), findsOneWidget);
         expect(find.text('Hướng dẫn & Gợi ý'), findsNothing);
         expect(find.text('Nhấn vào môn để xem chi tiết'), findsNothing);

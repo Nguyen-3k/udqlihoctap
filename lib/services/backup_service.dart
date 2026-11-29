@@ -427,7 +427,9 @@ class BackupService {
         : const [];
     final occurrences = occurrencesRaw
         .whereType<Map>()
-        .map((m) => ClassScheduleOccurrence.fromMap(Map<String, dynamic>.from(m)))
+        .map(
+          (m) => ClassScheduleOccurrence.fromMap(Map<String, dynamic>.from(m)),
+        )
         .toList();
 
     final rawProfile = data['profile'] is Map
@@ -456,10 +458,11 @@ class BackupService {
 
       // Sử dụng Transaction: Nếu bất kỳ bước nào thất bại, toàn bộ dữ liệu cũ được Rollback nguyên vẹn!
       await db.transaction((txn) async {
-        // Đảm bảo bảng class_schedules, class_schedule_occurrences và các cột v8 của study_tasks tồn tại nếu DB chưa có
+        // Đảm bảo bảng class_schedules, class_schedule_occurrences và các cột v8, v11 của study_tasks tồn tại nếu DB chưa có
         await DatabaseHelper.createClassSchedulesTable(txn);
         await DatabaseHelper.createScheduleOccurrencesTable(txn);
         await DatabaseHelper.upgradeTasksColumnsToV8(txn);
+        await DatabaseHelper.upgradeTasksColumnsToV11(txn);
 
         // Xóa dữ liệu cũ
         await txn.delete(DatabaseHelper.tableTasks);

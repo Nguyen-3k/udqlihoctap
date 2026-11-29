@@ -187,3 +187,58 @@ class WebOccurrenceStorage {
     } catch (_) {}
   }
 }
+
+/// Triển khai lưu trữ mã PIN và bảo mật trên Web sử dụng localStorage.
+///
+/// LƯU Ý VÀ GIỚI HẠN BẢO MẬT:
+/// - Đây CHỈ LÀ CƠ CHẾ DỰ PHÒNG (FALLBACK) phục vụ tính năng Web Preview và Unit Test.
+/// - Trình duyệt Web (localStorage) KHÔNG CUNG CẤP tính năng mã hóa phần cứng tương đương
+///   với Android Keystore hay Apple Keychain.
+/// - Tuyệt đối KHÔNG sử dụng WebPinStorage như một giải pháp bảo mật dữ liệu nhạy cảm thực tế
+///   khi triển khai sản phẩm công khai trên nền tảng Web.
+class WebPinStorage {
+  static const String _prefix = 'exampilot_sec_';
+  static final Map<String, String> _fallback = {};
+
+  static String? getValue(String key) {
+    try {
+      return web.window.localStorage.getItem('$_prefix$key');
+    } catch (_) {
+      return _fallback[key];
+    }
+  }
+
+  static void setValue(String key, String value) {
+    try {
+      web.window.localStorage.setItem('$_prefix$key', value);
+    } catch (_) {
+      _fallback[key] = value;
+    }
+  }
+
+  static void removeValue(String key) {
+    try {
+      web.window.localStorage.removeItem('$_prefix$key');
+    } catch (_) {
+      _fallback.remove(key);
+    }
+  }
+
+  static void clear() {
+    try {
+      final keysToRemove = [
+        'pin_hash',
+        'pin_salt',
+        'pin_iterations',
+        'pin_algorithm',
+        'pin_enabled',
+        'pin_failed_attempts',
+        'pin_lockout_until',
+      ];
+      for (final k in keysToRemove) {
+        web.window.localStorage.removeItem('$_prefix$k');
+      }
+    } catch (_) {}
+    _fallback.clear();
+  }
+}

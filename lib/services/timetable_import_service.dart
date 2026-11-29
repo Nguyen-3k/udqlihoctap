@@ -42,7 +42,8 @@ class TimetableImportService {
           fileName: fileName,
           totalRowsRead: 0,
           items: const [],
-          fatalError: 'Định dạng tệp không được hỗ trợ. Vui lòng chọn tệp .xlsx hoặc .csv.',
+          fatalError:
+              'Định dạng tệp không được hỗ trợ. Vui lòng chọn tệp .xlsx hoặc .csv.',
         );
       }
     } catch (e) {
@@ -86,7 +87,8 @@ class TimetableImportService {
       if (_isRowEmpty(row)) continue;
 
       final rowIndex = i + 1; // 1-based index cho người dùng dễ đọc
-      final rawSubject = _extractCellValue(row, colMap.subjectCol)?.trim() ?? '';
+      final rawSubject =
+          _extractCellValue(row, colMap.subjectCol)?.trim() ?? '';
       final rawDay = _extractCellValue(row, colMap.dayCol);
       var rawStart = _extractCellValue(row, colMap.startCol);
       var rawEnd = _extractCellValue(row, colMap.endCol);
@@ -98,15 +100,19 @@ class TimetableImportService {
 
       // 1. Kiểm tra nếu cột bắt đầu / kết thúc chứa số tiết (ví dụ: 1 và 4)
       if (rawStart != null && rawStart.isNotEmpty) {
-        final m = RegExp(r'^(?:tiết\s*)?(\d{1,2})$', caseSensitive: false)
-            .firstMatch(rawStart.trim());
+        final m = RegExp(
+          r'^(?:tiết\s*)?(\d{1,2})$',
+          caseSensitive: false,
+        ).firstMatch(rawStart.trim());
         if (m != null) {
           detectedStartPeriod = int.tryParse(m.group(1)!);
         }
       }
       if (rawEnd != null && rawEnd.isNotEmpty) {
-        final m = RegExp(r'^(?:tiết\s*)?(\d{1,2})$', caseSensitive: false)
-            .firstMatch(rawEnd.trim());
+        final m = RegExp(
+          r'^(?:tiết\s*)?(\d{1,2})$',
+          caseSensitive: false,
+        ).firstMatch(rawEnd.trim());
         if (m != null) {
           detectedEndPeriod = int.tryParse(m.group(1)!);
         }
@@ -166,13 +172,18 @@ class TimetableImportService {
         errorMsg = 'Thứ không hợp lệ hoặc bị thiếu ("$rawDay")';
       } else if (parsedStart == null) {
         status = ImportItemStatus.errorMissingField;
-        errorMsg = periodWarning ?? 'Giờ bắt đầu không hợp lệ hoặc bị thiếu ("$rawStart")';
+        errorMsg =
+            periodWarning ??
+            'Giờ bắt đầu không hợp lệ hoặc bị thiếu ("$rawStart")';
       } else if (parsedEnd == null) {
         status = ImportItemStatus.errorMissingField;
-        errorMsg = periodWarning ?? 'Giờ kết thúc không hợp lệ hoặc bị thiếu ("$rawEnd")';
+        errorMsg =
+            periodWarning ??
+            'Giờ kết thúc không hợp lệ hoặc bị thiếu ("$rawEnd")';
       } else if (!_isStartTimeBeforeEndTime(parsedStart, parsedEnd)) {
         status = ImportItemStatus.errorInvalidTime;
-        errorMsg = 'Giờ bắt đầu ($parsedStart) phải trước giờ kết thúc ($parsedEnd)';
+        errorMsg =
+            'Giờ bắt đầu ($parsedStart) phải trước giờ kết thúc ($parsedEnd)';
       }
 
       // Khớp với môn học hiện có
@@ -197,7 +208,8 @@ class TimetableImportService {
       ClassSchedule? overlapping;
       String? warningMsg;
 
-      if (status == ImportItemStatus.valid || status == ImportItemStatus.newSubject) {
+      if (status == ImportItemStatus.valid ||
+          status == ImportItemStatus.newSubject) {
         if (parsedDay != null && parsedStart != null && parsedEnd != null) {
           overlapping = _findOverlappingSchedule(
             dayOfWeek: parsedDay,
@@ -272,10 +284,9 @@ class TimetableImportService {
       content = content.substring(1);
     }
 
-    final firstLine = content.split(RegExp(r'\r\n|\n|\r')).firstWhere(
-      (line) => line.trim().isNotEmpty,
-      orElse: () => '',
-    );
+    final firstLine = content
+        .split(RegExp(r'\r\n|\n|\r'))
+        .firstWhere((line) => line.trim().isNotEmpty, orElse: () => '');
     final commaCount = ','.allMatches(firstLine).length;
     final semicolonCount = ';'.allMatches(firstLine).length;
     final tabCount = '\t'.allMatches(firstLine).length;
@@ -490,25 +501,59 @@ class TimetableImportService {
     if (str.isEmpty) return null;
 
     // Khớp dạng số hoặc chữ thuần túy
-    if (str == '2' || str == 'thứ 2' || str == 'thứ hai' || str == 't2' || str == 'hai' || str.startsWith('mon')) {
+    if (str == '2' ||
+        str == 'thứ 2' ||
+        str == 'thứ hai' ||
+        str == 't2' ||
+        str == 'hai' ||
+        str.startsWith('mon')) {
       return 1;
     }
-    if (str == '3' || str == 'thứ 3' || str == 'thứ ba' || str == 't3' || str == 'ba' || str.startsWith('tue')) {
+    if (str == '3' ||
+        str == 'thứ 3' ||
+        str == 'thứ ba' ||
+        str == 't3' ||
+        str == 'ba' ||
+        str.startsWith('tue')) {
       return 2;
     }
-    if (str == '4' || str == 'thứ 4' || str == 'thứ tư' || str == 't4' || str == 'tư' || str.startsWith('wed')) {
+    if (str == '4' ||
+        str == 'thứ 4' ||
+        str == 'thứ tư' ||
+        str == 't4' ||
+        str == 'tư' ||
+        str.startsWith('wed')) {
       return 3;
     }
-    if (str == '5' || str == 'thứ 5' || str == 'thứ năm' || str == 't5' || str == 'năm' || str.startsWith('thu')) {
+    if (str == '5' ||
+        str == 'thứ 5' ||
+        str == 'thứ năm' ||
+        str == 't5' ||
+        str == 'năm' ||
+        str.startsWith('thu')) {
       return 4;
     }
-    if (str == '6' || str == 'thứ 6' || str == 'thứ sáu' || str == 't6' || str == 'sáu' || str.startsWith('fri')) {
+    if (str == '6' ||
+        str == 'thứ 6' ||
+        str == 'thứ sáu' ||
+        str == 't6' ||
+        str == 'sáu' ||
+        str.startsWith('fri')) {
       return 5;
     }
-    if (str == '7' || str == 'thứ 7' || str == 'thứ bảy' || str == 't7' || str == 'bảy' || str.startsWith('sat')) {
+    if (str == '7' ||
+        str == 'thứ 7' ||
+        str == 'thứ bảy' ||
+        str == 't7' ||
+        str == 'bảy' ||
+        str.startsWith('sat')) {
       return 6;
     }
-    if (str == '8' || str == 'cn' || str == 'chủ nhật' || str == 'chu nhat' || str.startsWith('sun')) {
+    if (str == '8' ||
+        str == 'cn' ||
+        str == 'chủ nhật' ||
+        str == 'chu nhat' ||
+        str.startsWith('sun')) {
       return 7;
     }
 
@@ -517,7 +562,9 @@ class TimetableImportService {
     if (matchNum != null) {
       final num = int.tryParse(matchNum.group(1)!);
       if (num != null) {
-        if (num >= 2 && num <= 7) return num - 1; // 2 -> Thứ Hai (1), 7 -> Thứ Bảy (6)
+        if (num >= 2 && num <= 7) {
+          return num - 1; // 2 -> Thứ Hai (1), 7 -> Thứ Bảy (6)
+        }
         if (num == 8 || num == 1) return 7; // 8 hoặc 1 theo chuẩn CN -> 7
       }
     }
@@ -609,7 +656,8 @@ class TimetableImportService {
 
     for (final ex in existingSchedules) {
       if (ex.dayOfWeek == dayOfWeek && ex.isActive) {
-        if (startMin < ex.endMinutesSinceMidnight && ex.startMinutesSinceMidnight < endMin) {
+        if (startMin < ex.endMinutesSinceMidnight &&
+            ex.startMinutesSinceMidnight < endMin) {
           return ex;
         }
       }

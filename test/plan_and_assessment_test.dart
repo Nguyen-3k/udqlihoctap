@@ -202,6 +202,7 @@ void main() {
     Widget createTestableWidget({List<StudyTask>? tasks}) {
       return MaterialApp(
         home: Scaffold(
+          appBar: AppBar(title: const Text('Lịch cá nhân')),
           body: PlanScreen(
             tasks: tasks ?? sampleTasks,
             subjects: testSubjects,
@@ -218,10 +219,14 @@ void main() {
     testWidgets('Hiển thị đủ 3 công việc và thanh tìm kiếm, bộ lọc', (
       tester,
     ) async {
+      tester.view.physicalSize = const Size(800, 1200);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+
       await tester.pumpWidget(createTestableWidget());
       await tester.pumpAndSettle();
 
-      expect(find.text('Kế hoạch học tập'), findsOneWidget);
+      expect(find.text('Lịch cá nhân'), findsOneWidget);
       expect(find.byType(TextField), findsOneWidget);
       expect(find.text('Ôn tập Đạo hàm'), findsOneWidget);
       expect(find.text('Viết câu truy vấn SQL'), findsOneWidget);
@@ -350,7 +355,11 @@ void main() {
       final textFieldFinder = find.byKey(
         const ValueKey('assessment_review_notes'),
       );
-      await tester.scrollUntilVisible(textFieldFinder, 100);
+      await tester.scrollUntilVisible(
+        textFieldFinder,
+        100,
+        scrollable: find.byType(Scrollable).last,
+      );
       await tester.pumpAndSettle();
 
       await tester.enterText(

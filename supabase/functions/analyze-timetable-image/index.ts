@@ -1,6 +1,18 @@
+import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { TIMETABLE_JSON_SCHEMA } from "./schema.ts";
 import { TIMETABLE_VISION_PROMPT } from "./prompt.ts";
-import { validateAndNormalizeAiResponse } from "./validation.ts";
+import { EXAM_SCHEDULE_JSON_SCHEMA } from "./exam_schema.ts";
+import { EXAM_SCHEDULE_VISION_PROMPT } from "./exam_prompt.ts";
+import { SUBJECT_LIST_JSON_SCHEMA } from "./subject_schema.ts";
+import { SUBJECT_LIST_VISION_PROMPT } from "./subject_prompt.ts";
+import { STUDY_PLAN_JSON_SCHEMA } from "./study_plan_schema.ts";
+import { buildStudyPlanPrompt } from "./study_plan_prompt.ts";
+import {
+  validateAndNormalizeAiResponse,
+  validateAndNormalizeExamResponse,
+  validateAndNormalizeSubjectResponse,
+  validateAndNormalizeStudyPlanResponse,
+} from "./validation.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -9,26 +21,28 @@ const corsHeaders = {
   "Access-Control-Allow-Methods": "POST, OPTIONS",
 };
 
-// Giới hạn kích thước ảnh tối đa (10 MB base64 payload)
-const MAX_PAYLOAD_BYTES = 10 * 1024 * 1024;
+// Giới hạn kích thước ảnh tối đa: 8 MB (Phase 7B.0)
+const MAX_IMAGE_BYTES = 8 * 1024 * 1024;
+// Dự phòng kích thước chuỗi base64 tương đương với 8 MB binary
+const MAX_BASE64_LENGTH = Math.ceil((MAX_IMAGE_BYTES * 4) / 3) + 2048;
 
-// Simple in-memory rate limiter per IP (15 requests / phút)
+// Fallback in-memory rate limiter per IP (nếu Supabase DB RPC chưa sẵn sàng)
 interface RateLimitRecord {
   count: number;
   resetAt: number;
 }
-const rateLimitMap = new Map<string, RateLimitRecord>();
+const fallbackRateLimitMap = new Map<string, RateLimitRecord>();
 
-function checkRateLimit(clientIp: string): boolean {
+function checkFallbackRateLimit(clientIp: string): boolean {
   const now = Date.now();
-  const record = rateLimitMap.get(clientIp);
+  const record = fallbackRateLimitMap.get(clientIp);
 
   if (!record || now > record.resetAt) {
-    rateLimitMap.set(clientIp, { count: 1, resetAt: now + 60000 });
+    fallbackRateLimitMap.set(clientIp, { count: 1, resetAt: now + 60000 });
     return true;
   }
 
-  if (record.count >= 15) {
+  if (record.count >= 2) {
     return false;
   }
 
@@ -45,7 +59,11 @@ Deno.serve(async (req: Request) => {
   // 2. Kiểm tra phương thức HTTP
   if (req.method !== "POST") {
     return new Response(
-      JSON.stringify({ success: false, error: "Chỉ hỗ trợ phương thức POST." }),
+      JSON.stringify({
+        success: false,
+        errorCode: "METHOD_NOT_ALLOWED",
+        error: "Chỉ hỗ trợ phương thức POST.",
+      }),
       {
         status: 405,
         headers: { ...corsHeaders, "Content-Type": "application/json" },
@@ -53,131 +71,161 @@ Deno.serve(async (req: Request) => {
     );
   }
 
-  // 3. Kiểm tra kích thước payload từ Header
-  const contentLength = Number(req.headers.get("content-length") || "0");
-  if (contentLength > MAX_PAYLOAD_BYTES) {
-    return new Response(
-      JSON.stringify({
-        success: false,
-        error: "Kích thước ảnh vượt quá giới hạn cho phép (tối đa 10 MB).",
-      }),
-      {
-        status: 413,
-        headers: { ...corsHeaders, "Content-Type": "application/json" },
-      }
-    );
-  }
+  // 3. Khởi tạo Supabase client với Service Role Key để gọi atomic RPC
+  const supabaseUrl = Deno.env.get("SUPABASE_URL") || "";
+  const supabaseServiceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") || "";
+  const supabase =
+    supabaseUrl && supabaseServiceKey
+      ? createClient(supabaseUrl, supabaseServiceKey)
+      : null;
 
-  // 4. Kiểm tra Rate Limiting bảo vệ Free Tier
+  // Lấy IP client
   const clientIp =
     req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ||
     req.headers.get("cf-connecting-ip") ||
     "unknown_client";
 
-  if (!checkRateLimit(clientIp)) {
+  // 4. Phân tích nội dung JSON từ client
+  let body: any;
+  try {
+    body = await req.json();
+  } catch {
     return new Response(
       JSON.stringify({
         success: false,
-        error:
-          "Bạn đã gửi quá nhiều yêu cầu phân tích trong thời gian ngắn. Vui lòng đợi 1 phút trước khi thử lại.",
+        errorCode: "INVALID_JSON",
+        error: "Dữ liệu JSON gửi lên không hợp lệ.",
       }),
       {
-        status: 429,
+        status: 400,
         headers: { ...corsHeaders, "Content-Type": "application/json" },
       }
     );
   }
 
-  // 5. Đọc biến môi trường an toàn từ Supabase Secrets
+  // Trích xuất installation_id và request_id
+  const installationId =
+    (body?.installation_id || body?.installationId || "").toString().trim() ||
+    `ip_${clientIp}`;
+  const requestId =
+    (body?.request_id || body?.requestId || "").toString().trim() ||
+    crypto.randomUUID();
+  const feature =
+    (body?.feature || body?.action || "timetable_analysis").toString().trim().toLowerCase();
+
+  // 5. Action: get_quota (Cho phép client đọc số lượt còn lại mà không tốn quota)
+  if (body?.action === "get_quota") {
+    if (supabase) {
+      try {
+        const { data: quotaData, error: quotaErr } = await supabase.rpc(
+          "get_device_gemini_quota",
+          { p_installation_id: installationId }
+        );
+        if (!quotaErr && quotaData) {
+          return new Response(JSON.stringify(quotaData), {
+            status: 200,
+            headers: { ...corsHeaders, "Content-Type": "application/json" },
+          });
+        }
+      } catch (e) {
+        console.warn("[Quota Check Error]", e);
+      }
+    }
+    // Fallback response nếu chưa migrate DB
+    return new Response(
+      JSON.stringify({
+        success: true,
+        remaining_daily: 2,
+        total_daily_limit: 2,
+        reset_at: new Date(Date.now() + 86400000).toISOString(),
+      }),
+      {
+        status: 200,
+        headers: { ...corsHeaders, "Content-Type": "application/json" },
+      }
+    );
+  }
+
+  // Chế độ chẩn đoán an toàn: liệt kê danh sách model
   const geminiApiKey = Deno.env.get("GEMINI_API_KEY");
-  if (!geminiApiKey || geminiApiKey.trim() === "") {
-    console.error("[Auth Error] GEMINI_API_KEY chưa được thiết lập trên Supabase Secrets.");
-    return new Response(
-      JSON.stringify({
-        success: false,
-        error:
-          "Cấu hình AI chưa hoàn tất: GEMINI_API_KEY chưa được thiết lập trên Supabase Edge Functions Secret.",
-      }),
-      {
-        status: 500,
-        headers: { ...corsHeaders, "Content-Type": "application/json" },
-      }
-    );
-  }
-
-  // Model ID chính thức theo yêu cầu và khuyến nghị từ Google API:
-  // Google API phản hồi: "Please update your code to use models/gemini-3.8-flash for the latest features and improvements."
   const configuredModel = (Deno.env.get("GEMINI_MODEL") || "gemini-3.8-flash").trim();
   const apiVersion = "v1beta";
 
-  // Danh sách model tương thích được Google hỗ trợ:
-  // 1. gemini-3.8-flash (Model chuẩn khuyến nghị từ Google)
-  // 2. gemini-3-flash-preview (Model dự phòng khi có demand spike)
-  const candidateModels = [
-    configuredModel,
-    ...(configuredModel !== "gemini-3-flash-preview" ? ["gemini-3-flash-preview"] : []),
-  ];
-
-  try {
-    // 6. Phân tích nội dung JSON từ client
-    let body: any;
+  if (body?.action === "list_models") {
+    if (!geminiApiKey) {
+      return new Response(
+        JSON.stringify({ success: false, error: "GEMINI_API_KEY chưa cấu hình." }),
+        { status: 500, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+      );
+    }
     try {
-      body = await req.json();
-    } catch {
+      const listUrl = `https://generativelanguage.googleapis.com/${apiVersion}/models?key=${geminiApiKey}`;
+      const listResp = await fetch(listUrl);
+      const listData = await listResp.json();
+      return new Response(JSON.stringify(listData), {
+        status: listResp.status,
+        headers: { ...corsHeaders, "Content-Type": "application/json" },
+      });
+    } catch (err: any) {
       return new Response(
-        JSON.stringify({
-          success: false,
-          error: "Dữ liệu JSON gửi lên không hợp lệ.",
-        }),
-        {
-          status: 400,
-          headers: { ...corsHeaders, "Content-Type": "application/json" },
-        }
+        JSON.stringify({ success: false, error: `Lỗi: ${err?.message || err}` }),
+        { status: 502, headers: { ...corsHeaders, "Content-Type": "application/json" } }
       );
     }
+  }
 
-    // Chế độ chẩn đoán an toàn: liệt kê danh sách model mà API key có quyền truy cập
-    if (body?.action === "list_models") {
-      try {
-        const listUrl = `https://generativelanguage.googleapis.com/${apiVersion}/models?key=${geminiApiKey}`;
-        const listResp = await fetch(listUrl);
-        const listData = await listResp.json();
-        return new Response(JSON.stringify(listData), {
-          status: listResp.status,
-          headers: { ...corsHeaders, "Content-Type": "application/json" },
-        });
-      } catch (err: any) {
-        return new Response(
-          JSON.stringify({ success: false, error: `Lỗi truy vấn danh sách model: ${err?.message || err}` }),
-          {
-            status: 502,
-            headers: { ...corsHeaders, "Content-Type": "application/json" },
-          }
-        );
+  // 6. Kiểm tra dữ liệu ảnh (Base64) - Với feature "study_plan", ảnh đính kèm (đề cương) là tùy chọn
+  const isStudyPlan = feature === "study_plan" || feature === "generate_study_plan";
+  const { image, mimeType } = body || {};
+  const hasImage = Boolean(image && typeof image === "string" && image.trim() !== "");
+
+  if (!isStudyPlan && !hasImage) {
+    return new Response(
+      JSON.stringify({
+        success: false,
+        errorCode: "INVALID_IMAGE",
+        error: "Vui lòng cung cấp dữ liệu hình ảnh dạng Base64 hợp lệ.",
+      }),
+      {
+        status: 400,
+        headers: { ...corsHeaders, "Content-Type": "application/json" },
       }
-    }
+    );
+  }
 
-    const { image, mimeType } = body || {};
+  // Làm sạch chuỗi Base64 nếu có ảnh
+  let cleanBase64 = "";
+  let normalizedMime = "image/jpeg";
 
-    if (!image || typeof image !== "string" || image.trim() === "") {
+  if (hasImage) {
+    cleanBase64 = image.includes("base64,")
+      ? image.split("base64,")[1].trim()
+      : image.trim();
+
+    // 7. Kiểm tra kích thước ảnh: tối đa 8 MB (Phase 7B.0)
+    const estimatedByteSize = Math.floor((cleanBase64.length * 3) / 4);
+    if (estimatedByteSize > MAX_IMAGE_BYTES || cleanBase64.length > MAX_BASE64_LENGTH) {
       return new Response(
         JSON.stringify({
           success: false,
-          error: "Vui lòng cung cấp dữ liệu hình ảnh dạng Base64 hợp lệ.",
+          errorCode: "IMAGE_TOO_LARGE",
+          error: `Dung lượng ảnh vượt quá giới hạn tối đa 8 MB (${(estimatedByteSize / (1024 * 1024)).toFixed(1)} MB). Vui lòng chọn hoặc chụp ảnh có kích thước nhỏ hơn.`,
         }),
         {
-          status: 400,
+          status: 413,
           headers: { ...corsHeaders, "Content-Type": "application/json" },
         }
       );
     }
 
+    // 8. Kiểm tra MIME type
     const validMimes = ["image/jpeg", "image/png", "image/webp", "image/jpg"];
-    const normalizedMime = (mimeType || "image/jpeg").toLowerCase();
+    normalizedMime = (mimeType || "image/jpeg").toLowerCase();
     if (!validMimes.includes(normalizedMime)) {
       return new Response(
         JSON.stringify({
           success: false,
+          errorCode: "INVALID_IMAGE",
           error: `Định dạng ảnh không được hỗ trợ (${mimeType}). Chỉ hỗ trợ JPG, PNG, WEBP.`,
         }),
         {
@@ -186,35 +234,177 @@ Deno.serve(async (req: Request) => {
         }
       );
     }
+  }
 
-    // Làm sạch chuỗi Base64 nếu có tiền tố data:image/...
-    const cleanBase64 = image.includes("base64,")
-      ? image.split("base64,")[1].trim()
-      : image.trim();
+  // 9. Kiểm tra GEMINI_API_KEY
+  if (!geminiApiKey || geminiApiKey.trim() === "") {
+    console.error("[Auth Error] GEMINI_API_KEY chưa được thiết lập trên Supabase Secrets.");
+    return new Response(
+      JSON.stringify({
+        success: false,
+        errorCode: "CONFIG_ERROR",
+        error: "Cấu hình AI chưa hoàn tất: GEMINI_API_KEY chưa được thiết lập trên Supabase Secrets.",
+      }),
+      {
+        status: 500,
+        headers: { ...corsHeaders, "Content-Type": "application/json" },
+      }
+    );
+  }
 
-    const geminiPayload = {
-      contents: [
+  // 10. Atomic RPC: Kiểm tra Quota & Rate Limit (DB-backed atomic acquire lock)
+  let quotaAcquired = false;
+  let remainingDaily = 2;
+  let totalDailyLimit = 2;
+  let resetAtStr: string | null = null;
+
+  if (supabase) {
+    try {
+      const { data: quotaResult, error: quotaRpcError } = await supabase.rpc(
+        "check_and_acquire_gemini_quota",
         {
-          role: "user",
-          parts: [
-            { text: TIMETABLE_VISION_PROMPT },
-            {
-              inline_data: {
-                mime_type: normalizedMime === "image/jpg" ? "image/jpeg" : normalizedMime,
-                data: cleanBase64,
-              },
-            },
-          ],
-        },
-      ],
-      generationConfig: {
-        response_mime_type: "application/json",
-        response_schema: TIMETABLE_JSON_SCHEMA,
-        temperature: 0.1,
-      },
-    };
+          p_installation_id: installationId,
+          p_client_ip: clientIp,
+          p_request_id: requestId,
+          p_feature: feature,
+          p_model: configuredModel,
+        }
+      );
 
-    // 7. Gọi Google Gemini REST API (Structured Output) với cơ chế tự động chuyển model khi 503
+      if (quotaRpcError) {
+        console.warn("[Quota RPC Error]", quotaRpcError);
+        // Nếu lỗi RPC (chưa tạo function hoặc lỗi connection), fallback qua in-memory rate limiter
+        if (!checkFallbackRateLimit(clientIp)) {
+          return new Response(
+            JSON.stringify({
+              success: false,
+              errorCode: "RATE_LIMITED",
+              error: "Bạn đã gửi yêu cầu quá nhanh. Vui lòng đợi 1 phút trước khi thử lại.",
+            }),
+            {
+              status: 429,
+              headers: { ...corsHeaders, "Content-Type": "application/json" },
+            }
+          );
+        }
+      } else if (quotaResult) {
+        if (!quotaResult.allowed) {
+          const errorCode = quotaResult.error_code || "QUOTA_EXCEEDED";
+          const status =
+            errorCode === "DUPLICATE_REQUEST"
+              ? 409
+              : errorCode === "REQUEST_IN_PROGRESS"
+              ? 409
+              : 429;
+
+          return new Response(
+            JSON.stringify({
+              success: false,
+              errorCode,
+              error: quotaResult.message || "Yêu cầu bị từ chối do giới hạn sử dụng.",
+              remainingDaily: quotaResult.remaining_daily ?? 0,
+              totalDailyLimit: quotaResult.total_daily_limit ?? 2,
+              resetAt: quotaResult.reset_at,
+              retryAfterSeconds: quotaResult.retry_after_seconds,
+            }),
+            {
+              status,
+              headers: { ...corsHeaders, "Content-Type": "application/json" },
+            }
+          );
+        }
+
+        quotaAcquired = true;
+        remainingDaily = quotaResult.remaining_daily ?? 1;
+        totalDailyLimit = quotaResult.total_daily_limit ?? 2;
+        resetAtStr = quotaResult.reset_at;
+      }
+    } catch (dbErr) {
+      console.warn("[Quota Check Exception]", dbErr);
+    }
+  } else {
+    // Không có Supabase client, sử dụng fallback memory limiter
+    if (!checkFallbackRateLimit(clientIp)) {
+      return new Response(
+        JSON.stringify({
+          success: false,
+          errorCode: "RATE_LIMITED",
+          error: "Bạn đã gửi yêu cầu quá nhanh. Vui lòng đợi 1 phút trước khi thử lại.",
+        }),
+        {
+          status: 429,
+          headers: { ...corsHeaders, "Content-Type": "application/json" },
+        }
+      );
+    }
+  }
+
+  // 11. Chuẩn bị Gemini Payload theo tính năng
+  const candidateModels = [
+    configuredModel,
+    ...(configuredModel !== "gemini-3-flash-preview" ? ["gemini-3-flash-preview"] : []),
+  ];
+
+  let activeVisionPrompt = TIMETABLE_VISION_PROMPT;
+  let activeJsonSchema: any = TIMETABLE_JSON_SCHEMA;
+  let activeValidator: (raw: any) => any = validateAndNormalizeAiResponse;
+
+  if (feature === "exam_schedule" || feature === "analyze_exam_schedule") {
+    activeVisionPrompt = EXAM_SCHEDULE_VISION_PROMPT;
+    activeJsonSchema = EXAM_SCHEDULE_JSON_SCHEMA;
+    activeValidator = validateAndNormalizeExamResponse;
+  } else if (feature === "subject_list" || feature === "analyze_subject_list") {
+    activeVisionPrompt = SUBJECT_LIST_VISION_PROMPT;
+    activeJsonSchema = SUBJECT_LIST_JSON_SCHEMA;
+    activeValidator = validateAndNormalizeSubjectResponse;
+  } else if (isStudyPlan) {
+    activeVisionPrompt = buildStudyPlanPrompt({
+      subjects: body?.subjects || [],
+      availableSlots: body?.available_slots || body?.availableSlots || [],
+      notes: body?.notes || "",
+    });
+    activeJsonSchema = STUDY_PLAN_JSON_SCHEMA;
+    activeValidator = (raw) =>
+      validateAndNormalizeStudyPlanResponse(
+        raw,
+        body?.available_slots || body?.availableSlots
+      );
+  }
+
+  const contentParts: any[] = [{ text: activeVisionPrompt }];
+  if (hasImage && cleanBase64) {
+    contentParts.push({
+      inline_data: {
+        mime_type:
+          normalizedMime === "image/jpg" ? "image/jpeg" : normalizedMime,
+        data: cleanBase64,
+      },
+    });
+  }
+
+  const geminiPayload = {
+    contents: [
+      {
+        role: "user",
+        parts: contentParts,
+      },
+    ],
+    generationConfig: {
+      response_mime_type: "application/json",
+      response_schema: activeJsonSchema,
+      temperature: 0.1,
+      maxOutputTokens: 2048, // Phase 7B.0: Giới hạn 2048 output tokens
+    },
+  };
+
+  let finalStatus = "failed";
+  let promptTokens = 0;
+  let outputTokens = 0;
+  let totalTokens = 0;
+  let finalErrorCode: string | null = null;
+  const startTime = Date.now();
+
+  try {
     let geminiResponse: Response | null = null;
     let activeModel = configuredModel;
     let lastErrorDetail = "";
@@ -225,209 +415,243 @@ Deno.serve(async (req: Request) => {
       const geminiUrl = `https://generativelanguage.googleapis.com/${apiVersion}/models/${activeModel}:generateContent?key=${geminiApiKey}`;
 
       console.log(
-        `[Gemini Call Start] Attempt ${i + 1}/${candidateModels.length}. Model: ${activeModel}, API: ${apiVersion}, Payload length: ${cleanBase64.length} chars, MIME: ${normalizedMime}`
+        `[Gemini Call Start] Attempt ${i + 1}/${candidateModels.length}. Model: ${activeModel}, RequestId: ${requestId}, Payload length: ${cleanBase64.length} chars`
       );
-      const startTime = Date.now();
 
-      const abortController = new AbortController();
-      const timeoutId = setTimeout(() => abortController.abort(), 25000);
+      // Retry policy: Tối đa 1 lần retry khi gặp 429 hoặc 503 với Exponential Backoff + Jitter
+      const maxRetriesPerModel = 1;
+      let attempt = 0;
 
-      try {
-        geminiResponse = await fetch(geminiUrl, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(geminiPayload),
-          signal: abortController.signal,
-        });
-      } catch (fetchErr: any) {
-        console.warn(`[Gemini Fetch Error] Model: ${activeModel}, Error: ${fetchErr?.message || fetchErr}`);
-        if (i < candidateModels.length - 1) {
-          console.log(`[Gemini Failover] Chuyển tiếp sang ${candidateModels[i + 1]} do fetch error.`);
+      while (attempt <= maxRetriesPerModel) {
+        attempt++;
+        const abortController = new AbortController();
+        const timeoutId = setTimeout(() => abortController.abort(), 25000);
+
+        try {
+          geminiResponse = await fetch(geminiUrl, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(geminiPayload),
+            signal: abortController.signal,
+          });
+        } catch (fetchErr: any) {
+          const isTimeout = fetchErr?.name === "AbortError";
+          console.warn(`[Gemini Fetch Error] Model: ${activeModel}, Attempt: ${attempt}, Timeout: ${isTimeout}`);
+          if (attempt <= maxRetriesPerModel && !isTimeout) {
+            const jitterDelay = 1000 + Math.random() * 500;
+            await new Promise((r) => setTimeout(r, jitterDelay));
+            continue;
+          }
+          if (i < candidateModels.length - 1) {
+            break; // Thử model tiếp theo
+          }
+          throw fetchErr;
+        } finally {
+          clearTimeout(timeoutId);
+        }
+
+        if (geminiResponse.ok) {
+          break; // Thành công!
+        }
+
+        lastStatusCode = geminiResponse.status;
+        try {
+          const errJson = await geminiResponse.json();
+          lastErrorDetail = errJson?.error?.message || "";
+        } catch {
+          lastErrorDetail = await geminiResponse.text().catch(() => "");
+        }
+
+        // Retry nếu là 429 hoặc 503 từ Google
+        if ((lastStatusCode === 429 || lastStatusCode === 503) && attempt <= maxRetriesPerModel) {
+          console.log(`[Gemini Retry] Status: ${lastStatusCode}, Waiting with jitter backoff...`);
+          const jitterDelay = 1500 * attempt + Math.random() * 500;
+          await new Promise((r) => setTimeout(r, jitterDelay));
           continue;
         }
-        throw fetchErr;
-      } finally {
-        clearTimeout(timeoutId);
+
+        break;
       }
 
-      const durationMs = Date.now() - startTime;
-      console.log(
-        `[Gemini Call Complete] Model: ${activeModel}, Elapsed: ${durationMs}ms, HTTP Status: ${geminiResponse.status}`
-      );
-
-      if (geminiResponse.ok) {
-        break; // Gọi thành công!
+      if (geminiResponse && geminiResponse.ok) {
+        break;
       }
 
-      lastStatusCode = geminiResponse.status;
-      try {
-        const errorJson = await geminiResponse.json();
-        lastErrorDetail = errorJson?.error?.message || "";
-      } catch {
-        lastErrorDetail = await geminiResponse.text().catch(() => "");
-      }
-
-      console.warn(
-        `[Gemini Attempt Failed] Model: ${activeModel}, Status: ${lastStatusCode}, Detail: ${lastErrorDetail}`
-      );
-
-      // Nếu là lỗi 503 (High demand) và còn model dự phòng trong danh sách, thử model tiếp theo
       if (lastStatusCode === 503 && i < candidateModels.length - 1) {
-        console.log(`[Gemini Failover] Chuyển tiếp sang model dự phòng ${candidateModels[i + 1]} do 503 spike.`);
+        console.log(`[Gemini Failover] Chuyển tiếp sang ${candidateModels[i + 1]} do 503 spike.`);
         continue;
       }
 
-      // Các mã lỗi khác (400, 401, 403, 404) không nên tự ý retry
       break;
     }
 
+    // 12. Xử lý phản hồi lỗi từ Google Gemini
     if (!geminiResponse || !geminiResponse.ok) {
       const statusCode = lastStatusCode || 500;
-      const sanitizedDetail = lastErrorDetail
-        .replace(/key=[^&\s]+/gi, "key=[REDACTED]")
-        .trim();
-
-      console.error(
-        `[Gemini Final Failure] Model: ${activeModel}, Status: ${statusCode}, Detail: ${sanitizedDetail}`
-      );
+      finalErrorCode = `GEMINI_HTTP_${statusCode}`;
+      const sanitizedDetail = lastErrorDetail.replace(/key=[^&\s]+/gi, "key=[REDACTED]").trim();
 
       if (statusCode === 429) {
+        finalErrorCode = "GOOGLE_RATE_LIMIT_EXCEEDED";
         return new Response(
           JSON.stringify({
             success: false,
-            error:
-              "Hạn mức gọi Gemini AI miễn phí tạm thời bị giới hạn (Quota / Rate Limit Exceeded). Vui lòng thử lại sau 1-2 phút.",
+            errorCode: finalErrorCode,
+            error: "Hạn mức gọi Google Gemini AI tạm thời bị giới hạn. Vui lòng thử lại sau 1-2 phút.",
+            remainingDaily,
+            totalDailyLimit,
+            resetAt: resetAtStr,
             detail: sanitizedDetail,
           }),
-          {
-            status: 429,
-            headers: { ...corsHeaders, "Content-Type": "application/json" },
-          }
+          { status: 429, headers: { ...corsHeaders, "Content-Type": "application/json" } }
         );
       }
 
-      if (statusCode === 401 || statusCode === 403) {
+      if (statusCode === 503) {
+        finalErrorCode = "GEMINI_UNAVAILABLE";
         return new Response(
           JSON.stringify({
             success: false,
-            error:
-              "Khóa GEMINI_API_KEY không hợp lệ hoặc không có quyền truy cập model được chỉ định.",
+            errorCode: finalErrorCode,
+            error: "Dịch vụ Google Gemini AI đang quá tải hoặc tạm thời không khả dụng (HTTP 503). Vui lòng thử lại sau ít phút.",
+            remainingDaily,
+            totalDailyLimit,
             detail: sanitizedDetail,
           }),
-          {
-            status: 401,
-            headers: { ...corsHeaders, "Content-Type": "application/json" },
-          }
-        );
-      }
-
-      if (statusCode === 404) {
-        return new Response(
-          JSON.stringify({
-            success: false,
-            error: `Model hoặc endpoint Gemini không tồn tại (HTTP 404): ${sanitizedDetail || `Model '${activeModel}' not found in API ${apiVersion}`}.`,
-            detail: sanitizedDetail,
-            model: activeModel,
-            apiVersion,
-          }),
-          {
-            status: 502,
-            headers: { ...corsHeaders, "Content-Type": "application/json" },
-          }
-        );
-      }
-
-      if (statusCode === 400) {
-        return new Response(
-          JSON.stringify({
-            success: false,
-            error: `Yêu cầu ảnh không hợp lệ với Gemini API: ${sanitizedDetail || "Bad Request"}`,
-            detail: sanitizedDetail,
-          }),
-          {
-            status: 400,
-            headers: { ...corsHeaders, "Content-Type": "application/json" },
-          }
+          { status: 503, headers: { ...corsHeaders, "Content-Type": "application/json" } }
         );
       }
 
       return new Response(
         JSON.stringify({
           success: false,
-          error: `Dịch vụ Gemini AI tạm thời gặp sự cố (HTTP ${statusCode}${sanitizedDetail ? ': ' + sanitizedDetail : ''}). Vui lòng thử lại sau.`,
+          errorCode: finalErrorCode,
+          error: `Dịch vụ Gemini AI tạm thời gặp sự cố (HTTP ${statusCode}). Vui lòng thử lại sau.`,
+          remainingDaily,
+          totalDailyLimit,
           detail: sanitizedDetail,
         }),
-        {
-          status: 502,
-          headers: { ...corsHeaders, "Content-Type": "application/json" },
-        }
+        { status: 502, headers: { ...corsHeaders, "Content-Type": "application/json" } }
       );
     }
 
-    // 9. Đọc kết quả văn bản JSON từ phản hồi của Gemini
+    // 13. Phân tích kết quả và Token Usage
     const geminiData = await geminiResponse.json();
-    const candidateText =
-      geminiData?.candidates?.[0]?.content?.parts?.[0]?.text;
+    const usageMetadata = geminiData?.usageMetadata;
+    promptTokens = Number(usageMetadata?.promptTokenCount || 0);
+    outputTokens = Number(usageMetadata?.candidatesTokenCount || 0);
+    totalTokens = Number(usageMetadata?.totalTokenCount || 0);
 
-    if (!candidateText || typeof candidateText !== "string") {
+    // Kiểm tra finishReason: phát hiện nếu token bị cắt ngắn
+    const candidate = geminiData?.candidates?.[0];
+    const finishReason = candidate?.finishReason;
+    if (finishReason === "MAX_TOKENS") {
+      finalErrorCode = "TOKEN_LIMIT_EXCEEDED";
+      console.warn(`[Token Limit Exceeded] FinishReason: MAX_TOKENS, OutputTokens: ${outputTokens}`);
       return new Response(
         JSON.stringify({
           success: false,
-          error: "Gemini Vision không trả về dữ liệu văn bản từ ảnh.",
+          errorCode: finalErrorCode,
+          error: "Thời khóa biểu quá dài khiến phản hồi AI bị ngắt quãng do vượt giới hạn token (2048 output tokens). Vui lòng chụp/chọn ảnh với phạm vi ít tuần hơn hoặc chia nhỏ thời khóa biểu.",
+          remainingDaily,
+          totalDailyLimit,
+          tokenUsage: { promptTokens, outputTokens, totalTokens },
         }),
-        {
-          status: 200,
-          headers: { ...corsHeaders, "Content-Type": "application/json" },
-        }
+        { status: 200, headers: { ...corsHeaders, "Content-Type": "application/json" } }
       );
     }
 
-    // 10. Parse JSON và chuẩn hóa dữ liệu
+    const candidateText = candidate?.content?.parts?.[0]?.text;
+    if (!candidateText || typeof candidateText !== "string") {
+      finalErrorCode = "EMPTY_AI_RESPONSE";
+      return new Response(
+        JSON.stringify({
+          success: false,
+          errorCode: finalErrorCode,
+          error: "Gemini Vision không trích xuất được dữ liệu văn bản từ ảnh.",
+          remainingDaily,
+          totalDailyLimit,
+        }),
+        { status: 200, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+      );
+    }
+
+    // 14. Parse JSON và chuẩn hóa dữ liệu
     let rawParsed: any;
     try {
       rawParsed = JSON.parse(candidateText);
     } catch {
+      finalErrorCode = "JSON_PARSE_ERROR";
       return new Response(
         JSON.stringify({
           success: false,
+          errorCode: finalErrorCode,
           error: "Dữ liệu trả về từ Gemini không đúng định dạng JSON.",
+          remainingDaily,
+          totalDailyLimit,
         }),
-        {
-          status: 200,
-          headers: { ...corsHeaders, "Content-Type": "application/json" },
-        }
+        { status: 200, headers: { ...corsHeaders, "Content-Type": "application/json" } }
       );
     }
 
-    // 11. Xác thực và tính toán lại số liệu an toàn
-    const validatedResult = validateAndNormalizeAiResponse(rawParsed);
+    const validatedResult = activeValidator(rawParsed);
+    finalStatus = "success";
 
-    const totalRawClasses = (rawParsed?.weeks || []).reduce(
-      (acc: number, w: any) => acc + (w.classes?.length || 0),
-      0
-    );
-    const validatedClasses = (validatedResult.weeks || []).reduce(
-      (acc: number, w: any) => acc + (w.classes?.length || 0),
-      0
-    );
+    // Bổ sung metadata giới hạn sử dụng vào response cho client
+    const responsePayload = {
+      ...validatedResult,
+      remainingDaily,
+      totalDailyLimit,
+      resetAt: resetAtStr,
+      tokenUsage: {
+        promptTokens,
+        outputTokens,
+        totalTokens,
+      },
+    };
 
     console.log(
-      `[AI Processing Complete] Raw classes: ${totalRawClasses}, Validated classes: ${validatedClasses}, NeedsReview: ${validatedResult.summary?.needsReviewCount || 0}`
+      `[AI Success] RequestId: ${requestId}, Tokens: (P: ${promptTokens}, O: ${outputTokens}, T: ${totalTokens}), Remaining: ${remainingDaily}/${totalDailyLimit}`
     );
 
-    return new Response(JSON.stringify(validatedResult), {
+    return new Response(JSON.stringify(responsePayload), {
       status: 200,
       headers: { ...corsHeaders, "Content-Type": "application/json" },
     });
   } catch (err: any) {
     const isTimeout = err?.name === "AbortError";
+    finalErrorCode = isTimeout ? "TIMEOUT" : "INTERNAL_ERROR";
     const errorMessage = isTimeout
-      ? "Quá trình phân tích ảnh bằng Gemini Vision bị quá hạn (Timeout 45s). Vui lòng thử lại với ảnh dung lượng nhỏ hơn."
+      ? "Quá trình phân tích ảnh bằng Gemini AI bị quá hạn (Timeout 25s). Vui lòng thử lại với ảnh dung lượng nhỏ hơn."
       : "Đã xảy ra sự cố không mong muốn trong quá trình xử lý Edge Function.";
 
-    return new Response(JSON.stringify({ success: false, error: errorMessage }), {
-      status: 500,
-      headers: { ...corsHeaders, "Content-Type": "application/json" },
-    });
+    return new Response(
+      JSON.stringify({
+        success: false,
+        errorCode: finalErrorCode,
+        error: errorMessage,
+        remainingDaily,
+        totalDailyLimit,
+      }),
+      { status: 500, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+    );
+  } finally {
+    // 15. Giải phóng lock in-flight và lưu thông tin usage / latency / tokens
+    const durationMs = Date.now() - startTime;
+    if (quotaAcquired && supabase) {
+      try {
+        await supabase.rpc("release_gemini_quota", {
+          p_request_id: requestId,
+          p_status: finalStatus,
+          p_prompt_tokens: promptTokens,
+          p_output_tokens: outputTokens,
+          p_total_tokens: totalTokens,
+          p_latency_ms: durationMs,
+          p_error_code: finalErrorCode,
+        });
+      } catch (relErr) {
+        console.error("[Release Quota Error]", relErr);
+      }
+    }
   }
 });

@@ -51,3 +51,14 @@ app.*.map.json
 .agents/
 .archify/
 skills-lock.json
+
+# Secrets, Environment & Signing
+.env
+*.env
+.env.*
+*.jks
+*.keystore
+*.key
+*.p12
+key.properties
+supabase/.temp/

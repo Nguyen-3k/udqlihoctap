@@ -21,7 +21,8 @@ class TimetableImportDialog extends StatefulWidget {
   final Future<void> Function({
     required List<ClassSchedule> schedules,
     required List<Subject> newSubjects,
-  }) onImport;
+  })
+  onImport;
 
   const TimetableImportDialog({
     super.key,
@@ -80,7 +81,9 @@ class _TimetableImportDialogState extends State<TimetableImportDialog> {
         fileBytes = await file.readAsBytes();
       } catch (_) {}
 
-      if ((fileBytes == null || fileBytes.isEmpty) && !kIsWeb && file.path != null) {
+      if ((fileBytes == null || fileBytes.isEmpty) &&
+          !kIsWeb &&
+          file.path != null) {
         final f = io.File(file.path!);
         if (await f.exists()) {
           fileBytes = await f.readAsBytes();
@@ -234,7 +237,10 @@ class _TimetableImportDialogState extends State<TimetableImportDialog> {
                           leading: Icon(s.icon, color: s.color),
                           title: Text(s.name),
                           trailing: isSelected
-                              ? const Icon(Icons.check, color: AppColors.primary)
+                              ? const Icon(
+                                  Icons.check,
+                                  color: AppColors.primary,
+                                )
                               : null,
                           onTap: () {
                             setState(() {
@@ -263,12 +269,15 @@ class _TimetableImportDialogState extends State<TimetableImportDialog> {
 
   Future<void> _executeImport() async {
     if (_parseResult == null) return;
-    final selectedItems =
-        _parseResult!.items.where((i) => i.isSelected && !i.hasError).toList();
+    final selectedItems = _parseResult!.items
+        .where((i) => i.isSelected && !i.hasError)
+        .toList();
 
     if (selectedItems.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Vui lòng chọn ít nhất một lịch học hợp lệ để nhập.')),
+        const SnackBar(
+          content: Text('Vui lòng chọn ít nhất một lịch học hợp lệ để nhập.'),
+        ),
       );
       return;
     }
@@ -308,7 +317,8 @@ class _TimetableImportDialogState extends State<TimetableImportDialog> {
       // 2. Chuyển đổi thành ClassSchedule
       final List<ClassSchedule> schedulesToSave = [];
       for (final item in selectedItems) {
-        final targetSubId = item.matchedSubjectId ??
+        final targetSubId =
+            item.matchedSubjectId ??
             (widget.subjects.isNotEmpty
                 ? widget.subjects.first.id
                 : 'subj_default');
@@ -367,10 +377,7 @@ class _TimetableImportDialogState extends State<TimetableImportDialog> {
       insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 20),
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
       child: ConstrainedBox(
-        constraints: BoxConstraints(
-          maxWidth: 620,
-          maxHeight: dialogHeight,
-        ),
+        constraints: BoxConstraints(maxWidth: 620, maxHeight: dialogHeight),
         child: Padding(
           padding: const EdgeInsets.all(20),
           child: Column(
@@ -379,9 +386,7 @@ class _TimetableImportDialogState extends State<TimetableImportDialog> {
             children: [
               _buildHeader(context),
               const Divider(height: 24),
-              Expanded(
-                child: _buildBody(context),
-              ),
+              Expanded(child: _buildBody(context)),
               if (_currentStep == 3) ...[
                 const SizedBox(height: 12),
                 _buildStep3Footer(context),
@@ -476,10 +481,7 @@ class _TimetableImportDialogState extends State<TimetableImportDialog> {
             const SizedBox(height: 6),
             Text(
               'Quá trình này chỉ mất vài giây',
-              style: TextStyle(
-                fontSize: 13,
-                color: context.textSecondaryColor,
-              ),
+              style: TextStyle(fontSize: 13, color: context.textSecondaryColor),
             ),
           ],
         ),
@@ -517,8 +519,11 @@ class _TimetableImportDialogState extends State<TimetableImportDialog> {
               ),
               child: Row(
                 children: [
-                  const Icon(Icons.error_outline_rounded,
-                      color: AppColors.error, size: 20),
+                  const Icon(
+                    Icons.error_outline_rounded,
+                    color: AppColors.error,
+                    size: 20,
+                  ),
                   const SizedBox(width: 10),
                   Expanded(
                     child: Text(
@@ -615,8 +620,10 @@ class _TimetableImportDialogState extends State<TimetableImportDialog> {
                     TextButton.icon(
                       onPressed: _copySampleCsv,
                       icon: const Icon(Icons.copy_rounded, size: 16),
-                      label: const Text('Sao chép mẫu CSV',
-                          style: TextStyle(fontSize: 12)),
+                      label: const Text(
+                        'Sao chép mẫu CSV',
+                        style: TextStyle(fontSize: 12),
+                      ),
                       style: TextButton.styleFrom(
                         padding: const EdgeInsets.symmetric(horizontal: 8),
                         visualDensity: VisualDensity.compact,
@@ -656,8 +663,7 @@ class _TimetableImportDialogState extends State<TimetableImportDialog> {
     );
   }
 
-  Widget _buildGuidelineRow(
-      BuildContext context, IconData icon, String text) {
+  Widget _buildGuidelineRow(BuildContext context, IconData icon, String text) {
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -734,12 +740,16 @@ class _TimetableImportDialogState extends State<TimetableImportDialog> {
                   size: 16,
                 ),
                 label: Text(
-                  allSelected ? 'Bỏ chọn hết' : 'Chọn hết (${validItems.length})',
+                  allSelected
+                      ? 'Bỏ chọn hết'
+                      : 'Chọn hết (${validItems.length})',
                   style: const TextStyle(fontSize: 11.5),
                 ),
                 style: OutlinedButton.styleFrom(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 4,
+                  ),
                   visualDensity: VisualDensity.compact,
                 ),
               ),
@@ -804,7 +814,9 @@ class _TimetableImportDialogState extends State<TimetableImportDialog> {
             // Checkbox chọn dòng (disable nếu có lỗi)
             Checkbox(
               value: item.isSelected && !item.hasError,
-              onChanged: item.hasError ? null : (_) => _toggleItemSelection(item),
+              onChanged: item.hasError
+                  ? null
+                  : (_) => _toggleItemSelection(item),
               visualDensity: VisualDensity.compact,
             ),
             const SizedBox(width: 6),
@@ -817,7 +829,9 @@ class _TimetableImportDialogState extends State<TimetableImportDialog> {
                       // Badge thứ
                       Container(
                         padding: const EdgeInsets.symmetric(
-                            horizontal: 6, vertical: 2),
+                          horizontal: 6,
+                          vertical: 2,
+                        ),
                         decoration: BoxDecoration(
                           color: context.primaryContainerColor,
                           borderRadius: BorderRadius.circular(4),
@@ -842,8 +856,9 @@ class _TimetableImportDialogState extends State<TimetableImportDialog> {
                             color: item.hasError
                                 ? context.textSecondaryColor
                                 : context.textPrimaryColor,
-                            decoration:
-                                item.hasError ? TextDecoration.lineThrough : null,
+                            decoration: item.hasError
+                                ? TextDecoration.lineThrough
+                                : null,
                           ),
                           overflow: TextOverflow.ellipsis,
                         ),
@@ -854,7 +869,9 @@ class _TimetableImportDialogState extends State<TimetableImportDialog> {
                         borderRadius: BorderRadius.circular(4),
                         child: Padding(
                           padding: const EdgeInsets.symmetric(
-                              horizontal: 6, vertical: 2),
+                            horizontal: 6,
+                            vertical: 2,
+                          ),
                           child: Row(
                             mainAxisSize: MainAxisSize.min,
                             children: [
@@ -885,8 +902,11 @@ class _TimetableImportDialogState extends State<TimetableImportDialog> {
                   // Khung giờ & Phòng học
                   Row(
                     children: [
-                      Icon(Icons.access_time_rounded,
-                          size: 14, color: context.textSecondaryColor),
+                      Icon(
+                        Icons.access_time_rounded,
+                        size: 14,
+                        color: context.textSecondaryColor,
+                      ),
                       const SizedBox(width: 4),
                       Text(
                         item.timeRangeText,
@@ -898,8 +918,11 @@ class _TimetableImportDialogState extends State<TimetableImportDialog> {
                       ),
                       if (item.location.isNotEmpty) ...[
                         const SizedBox(width: 10),
-                        Icon(Icons.location_on_outlined,
-                            size: 14, color: context.textSecondaryColor),
+                        Icon(
+                          Icons.location_on_outlined,
+                          size: 14,
+                          color: context.textSecondaryColor,
+                        ),
                         const SizedBox(width: 3),
                         Expanded(
                           child: Text(
@@ -919,7 +942,9 @@ class _TimetableImportDialogState extends State<TimetableImportDialog> {
                   const SizedBox(height: 6),
                   Container(
                     padding: const EdgeInsets.symmetric(
-                        horizontal: 8, vertical: 3),
+                      horizontal: 8,
+                      vertical: 3,
+                    ),
                     decoration: BoxDecoration(
                       color: statusBg,
                       borderRadius: BorderRadius.circular(6),
@@ -953,8 +978,7 @@ class _TimetableImportDialogState extends State<TimetableImportDialog> {
   }
 
   Widget _buildStep3Footer(BuildContext context) {
-    final validItems =
-        _parseResult!.items.where((i) => !i.hasError).toList();
+    final validItems = _parseResult!.items.where((i) => !i.hasError).toList();
     final selectedCount = validItems.where((i) => i.isSelected).length;
 
     return Row(
@@ -1019,10 +1043,7 @@ class _TimetableImportDialogState extends State<TimetableImportDialog> {
           Text(
             'Lịch học và hệ thống chuông báo thức đã được cập nhật đồng bộ.',
             textAlign: TextAlign.center,
-            style: TextStyle(
-              fontSize: 13,
-              color: context.textSecondaryColor,
-            ),
+            style: TextStyle(fontSize: 13, color: context.textSecondaryColor),
           ),
           const SizedBox(height: 20),
 
@@ -1055,13 +1076,17 @@ class _TimetableImportDialogState extends State<TimetableImportDialog> {
                     spacing: 6,
                     runSpacing: 6,
                     children: summary.createdSubjects
-                        .map((s) => Chip(
-                              label: Text(s.name,
-                                  style: const TextStyle(fontSize: 11)),
-                              avatar: Icon(s.icon, size: 14, color: s.color),
-                              visualDensity: VisualDensity.compact,
-                              padding: EdgeInsets.zero,
-                            ))
+                        .map(
+                          (s) => Chip(
+                            label: Text(
+                              s.name,
+                              style: const TextStyle(fontSize: 11),
+                            ),
+                            avatar: Icon(s.icon, size: 14, color: s.color),
+                            visualDensity: VisualDensity.compact,
+                            padding: EdgeInsets.zero,
+                          ),
+                        )
                         .toList(),
                   ),
                 ],
@@ -1098,10 +1123,7 @@ class _TimetableImportDialogState extends State<TimetableImportDialog> {
       children: [
         Text(
           title,
-          style: TextStyle(
-            fontSize: 13.5,
-            color: context.textPrimaryColor,
-          ),
+          style: TextStyle(fontSize: 13.5, color: context.textPrimaryColor),
         ),
         Text(
           value,

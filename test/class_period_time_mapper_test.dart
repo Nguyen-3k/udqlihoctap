@@ -114,45 +114,51 @@ void main() {
     // -----------------------------------------------------------------------
     // 9. Kiểm tra thời lượng thực học không bao gồm giờ nghỉ giải lao
     // -----------------------------------------------------------------------
-    test('Case 9: Thời lượng học thực tế không bao gồm thời gian giải lao 30 phút', () {
-      // Tiết 1-4: tổng khoảng 210p, thực học 180p
-      final res14 = ClassPeriodTimeMapper.mapPeriodsToTime(1, 4);
-      expect(res14!.actualStudyMinutes, 180);
-      expect(res14.totalSpanMinutes - res14.actualStudyMinutes, 30);
-      expect(ClassPeriodTimeMapper.getActualStudyMinutes(1, 4), 180);
+    test(
+      'Case 9: Thời lượng học thực tế không bao gồm thời gian giải lao 30 phút',
+      () {
+        // Tiết 1-4: tổng khoảng 210p, thực học 180p
+        final res14 = ClassPeriodTimeMapper.mapPeriodsToTime(1, 4);
+        expect(res14!.actualStudyMinutes, 180);
+        expect(res14.totalSpanMinutes - res14.actualStudyMinutes, 30);
+        expect(ClassPeriodTimeMapper.getActualStudyMinutes(1, 4), 180);
 
-      // Tiết 7-10: tổng khoảng 210p, thực học 180p
-      final res710 = ClassPeriodTimeMapper.mapPeriodsToTime(7, 10);
-      expect(res710!.actualStudyMinutes, 180);
-      expect(res710.totalSpanMinutes - res710.actualStudyMinutes, 30);
-      expect(ClassPeriodTimeMapper.getActualStudyMinutes(7, 10), 180);
+        // Tiết 7-10: tổng khoảng 210p, thực học 180p
+        final res710 = ClassPeriodTimeMapper.mapPeriodsToTime(7, 10);
+        expect(res710!.actualStudyMinutes, 180);
+        expect(res710.totalSpanMinutes - res710.actualStudyMinutes, 30);
+        expect(ClassPeriodTimeMapper.getActualStudyMinutes(7, 10), 180);
 
-      // Tiết 1-3: Tiết 1 (45p) + Tiết 2 (45p) + Giải lao (30p) + Tiết 3 (45p) = Tổng 165p, thực học 135p
-      final res13 = ClassPeriodTimeMapper.mapPeriodsToTime(1, 3);
-      expect(res13!.actualStudyMinutes, 135);
-      expect(res13.totalSpanMinutes, 165);
-      expect(res13.hasBreak, isTrue);
-      expect(res13.breakMinutes, 30);
+        // Tiết 1-3: Tiết 1 (45p) + Tiết 2 (45p) + Giải lao (30p) + Tiết 3 (45p) = Tổng 165p, thực học 135p
+        final res13 = ClassPeriodTimeMapper.mapPeriodsToTime(1, 3);
+        expect(res13!.actualStudyMinutes, 135);
+        expect(res13.totalSpanMinutes, 165);
+        expect(res13.hasBreak, isTrue);
+        expect(res13.breakMinutes, 30);
 
-      // Tiết 7-9: Tổng 165p, thực học 135p
-      final res79 = ClassPeriodTimeMapper.mapPeriodsToTime(7, 9);
-      expect(res79!.actualStudyMinutes, 135);
-      expect(res79.totalSpanMinutes, 165);
-      expect(res79.hasBreak, isTrue);
-      expect(res79.breakMinutes, 30);
-    });
+        // Tiết 7-9: Tổng 165p, thực học 135p
+        final res79 = ClassPeriodTimeMapper.mapPeriodsToTime(7, 9);
+        expect(res79!.actualStudyMinutes, 135);
+        expect(res79.totalSpanMinutes, 165);
+        expect(res79.hasBreak, isTrue);
+        expect(res79.breakMinutes, 30);
+      },
+    );
 
     // -----------------------------------------------------------------------
     // 10. Kiểm tra không làm thay đổi số tiết gốc sau khi quy đổi
     // -----------------------------------------------------------------------
-    test('Case 10: Số tiết gốc startPeriod và endPeriod được bảo toàn chính xác', () {
-      const origStart = 1;
-      const origEnd = 4;
-      final res = ClassPeriodTimeMapper.mapPeriodsToTime(origStart, origEnd);
-      expect(res!.startPeriod, origStart);
-      expect(res.endPeriod, origEnd);
-      expect(res.periodRangeText, 'Tiết 1-4');
-    });
+    test(
+      'Case 10: Số tiết gốc startPeriod và endPeriod được bảo toàn chính xác',
+      () {
+        const origStart = 1;
+        const origEnd = 4;
+        final res = ClassPeriodTimeMapper.mapPeriodsToTime(origStart, origEnd);
+        expect(res!.startPeriod, origStart);
+        expect(res.endPeriod, origEnd);
+        expect(res.periodRangeText, 'Tiết 1-4');
+      },
+    );
 
     // -----------------------------------------------------------------------
     // 11. Kiểm tra tiết học đơn lẻ (tiết 1, 2, 3, 4, 7, 8, 9, 10)
@@ -202,15 +208,21 @@ void main() {
     // -----------------------------------------------------------------------
     // 12. Trường hợp ngoại lệ & vắt ca sáng chiều
     // -----------------------------------------------------------------------
-    test('Case 12: Trường hợp ngoại lệ (khoảng tiết vắt qua sáng chiều, số âm, null)', () {
-      expect(ClassPeriodTimeMapper.mapPeriodsToTime(null, 4), isNull);
-      expect(ClassPeriodTimeMapper.mapPeriodsToTime(1, null), isNull);
-      expect(ClassPeriodTimeMapper.mapPeriodsToTime(-1, 2), isNull);
-      expect(ClassPeriodTimeMapper.mapPeriodsToTime(0, 4), isNull);
-      expect(ClassPeriodTimeMapper.mapPeriodsToTime(1, 11), isNull);
-      expect(ClassPeriodTimeMapper.mapPeriodsToTime(4, 7), isNull); // Vắt sáng sang chiều
-      expect(ClassPeriodTimeMapper.mapPeriodsToTime(3, 8), isNull);
-      expect(ClassPeriodTimeMapper.getActualStudyMinutes(null, null), isNull);
-    });
+    test(
+      'Case 12: Trường hợp ngoại lệ (khoảng tiết vắt qua sáng chiều, số âm, null)',
+      () {
+        expect(ClassPeriodTimeMapper.mapPeriodsToTime(null, 4), isNull);
+        expect(ClassPeriodTimeMapper.mapPeriodsToTime(1, null), isNull);
+        expect(ClassPeriodTimeMapper.mapPeriodsToTime(-1, 2), isNull);
+        expect(ClassPeriodTimeMapper.mapPeriodsToTime(0, 4), isNull);
+        expect(ClassPeriodTimeMapper.mapPeriodsToTime(1, 11), isNull);
+        expect(
+          ClassPeriodTimeMapper.mapPeriodsToTime(4, 7),
+          isNull,
+        ); // Vắt sáng sang chiều
+        expect(ClassPeriodTimeMapper.mapPeriodsToTime(3, 8), isNull);
+        expect(ClassPeriodTimeMapper.getActualStudyMinutes(null, null), isNull);
+      },
+    );
   });
 }

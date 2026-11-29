@@ -9,7 +9,8 @@ class ClassSchedule {
   final String id;
   final String subjectId;
   final String subjectName;
-  final int dayOfWeek; // 1 = Thứ Hai, 7 = Chủ Nhật (DateTime.monday .. DateTime.sunday)
+  final int
+  dayOfWeek; // 1 = Thứ Hai, 7 = Chủ Nhật (DateTime.monday .. DateTime.sunday)
   final String startTime; // Định dạng "HH:mm" (24h), ví dụ: "08:00"
   final String endTime; // Định dạng "HH:mm" (24h), ví dụ: "09:30"
   final String location; // Tùy chọn (ví dụ: "Phòng B204")
@@ -58,8 +59,7 @@ class ClassSchedule {
   int get endMinutesSinceMidnight => endHour * 60 + endMinute;
 
   /// Kiểm tra tính hợp lệ: giờ bắt đầu phải nhỏ hơn giờ kết thúc
-  bool get isValidTime =>
-      startMinutesSinceMidnight < endMinutesSinceMidnight;
+  bool get isValidTime => startMinutesSinceMidnight < endMinutesSinceMidnight;
 
   /// Chuỗi hiển thị khoảng thời gian: "08:00 - 09:30"
   String get timeRangeText => '$startTime - $endTime';
@@ -218,7 +218,8 @@ class ClassSchedule {
       teacher: map['teacher']?.toString() ?? '',
       notes: map['notes']?.toString() ?? '',
       isActive: map['is_active'] == 1 || map['is_active'] == true,
-      repeatWeekly: map['repeat_weekly'] == null ||
+      repeatWeekly:
+          map['repeat_weekly'] == null ||
           map['repeat_weekly'] == 1 ||
           map['repeat_weekly'] == true,
     );

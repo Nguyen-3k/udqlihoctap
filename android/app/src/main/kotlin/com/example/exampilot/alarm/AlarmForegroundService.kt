@@ -276,6 +276,21 @@ class AlarmForegroundService : Service() {
         if (soundId == "none") return
 
         val candidateUris = mutableListOf<Uri>()
+
+        // 0. Tài nguyên âm thanh trong res/raw/
+        try {
+            val rawResId = applicationContext.resources.getIdentifier(
+                soundId.lowercase().trim(),
+                "raw",
+                applicationContext.packageName,
+            )
+            if (rawResId != 0) {
+                candidateUris.add(
+                    Uri.parse("android.resource://${applicationContext.packageName}/$rawResId")
+                )
+            }
+        } catch (_: Throwable) {}
+
         // 1. Alarm URI
         try {
             RingtoneManager.getActualDefaultRingtoneUri(applicationContext, RingtoneManager.TYPE_ALARM)?.let { candidateUris.add(it) }

@@ -168,9 +168,9 @@ class AlarmStateManager extends ChangeNotifier {
       return false;
     }
 
-    final triggerAtUtc = deadline
-        .toUtc()
-        .subtract(Duration(minutes: task.reminderMinutes));
+    final triggerAtUtc = deadline.toUtc().subtract(
+      Duration(minutes: task.reminderMinutes),
+    );
     if (!triggerAtUtc.isAfter(nowUtc)) {
       return false;
     }

@@ -57,23 +57,7 @@ class _StatisticsScreenState extends State<StatisticsScreen> {
     return ListView(
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
       children: [
-        // --- 1. TIÊU ĐỀ & MÔ TẢ ---
-        Text(
-          'Thống kê học tập',
-          style: TextStyle(
-            fontSize: 22,
-            fontWeight: FontWeight.bold,
-            color: context.textPrimaryColor,
-          ),
-        ),
-        const SizedBox(height: 4),
-        Text(
-          'Theo dõi hoạt động tự học trong kỳ và tiến độ danh mục công việc',
-          style: TextStyle(color: context.textSecondaryColor, fontSize: 13),
-        ),
-        const SizedBox(height: 16),
-
-        // --- 2. NHÓM B: TRẠNG THÁI DANH MỤC CÔNG VIỆC HIỆN TẠI ---
+        // --- 1. NHÓM B: TRẠNG THÁI DANH MỤC CÔNG VIỆC HIỆN TẠI ---
         _buildCurrentInventoryHeader(),
         const SizedBox(height: 12),
         _buildOverallCompletionCard(stats),
@@ -81,7 +65,7 @@ class _StatisticsScreenState extends State<StatisticsScreen> {
         _buildCurrentInventoryMetrics(stats),
         const SizedBox(height: 24),
 
-        // --- 3. NHÓM A: HOẠT ĐỘNG HỌC TẬP TRONG KỲ ---
+        // --- 2. NHÓM A: HOẠT ĐỘNG HỌC TẬP TRONG KỲ ---
         _buildPeriodSelector(),
         const SizedBox(height: 16),
         _buildPeriodActivityHeader(),
@@ -93,12 +77,8 @@ class _StatisticsScreenState extends State<StatisticsScreen> {
         _buildWeeklyChartSection(stats),
         const SizedBox(height: 24),
 
-        // --- 5. THỐNG KÊ TIẾN ĐỘ THEO MÔN HỌC ---
+        // --- 3. THỐNG KÊ TIẾN ĐỘ THEO MÔN HỌC ---
         _buildSubjectStatisticsSection(stats),
-        const SizedBox(height: 20),
-
-        // Ghi chú dữ liệu thực tế
-        _buildFooterNote(),
         const SizedBox(height: 24),
       ],
     );
@@ -909,27 +889,30 @@ class _StatisticsScreenState extends State<StatisticsScreen> {
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    'Tiến độ theo môn học',
-                    style: TextStyle(
-                      fontSize: 15,
-                      fontWeight: FontWeight.bold,
-                      color: context.textPrimaryColor,
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Tiến độ theo môn học',
+                      style: TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.bold,
+                        color: context.textPrimaryColor,
+                      ),
                     ),
-                  ),
-                  const SizedBox(height: 2),
-                  Text(
-                    'Phân bổ công việc và thời lượng tích lũy',
-                    style: TextStyle(
-                      fontSize: 12,
-                      color: context.textSecondaryColor,
+                    const SizedBox(height: 2),
+                    Text(
+                      'Phân bổ công việc và thời lượng tích lũy',
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: context.textSecondaryColor,
+                      ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
+              const SizedBox(width: 8),
               Text(
                 '${subjectMetrics.length} môn',
                 style: const TextStyle(
@@ -1055,38 +1038,6 @@ class _StatisticsScreenState extends State<StatisticsScreen> {
           ],
         ),
       ],
-    );
-  }
-
-  Widget _buildFooterNote() {
-    return Container(
-      padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        color: context.primaryContainerColor.withValues(alpha: 0.35),
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: AppColors.primary.withValues(alpha: 0.2)),
-      ),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          const Icon(
-            Icons.verified_outlined,
-            size: 18,
-            color: AppColors.primary,
-          ),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Text(
-              'Dữ liệu hoạt động học tập được tính toán độc lập từ study_activities dựa trên thời điểm hoàn thành bài học thực tế, không dùng deadline. Trạng thái danh mục phản ánh toàn bộ công việc hiện tại.',
-              style: TextStyle(
-                fontSize: 12,
-                color: context.textPrimaryColor,
-                height: 1.4,
-              ),
-            ),
-          ),
-        ],
-      ),
     );
   }
 }

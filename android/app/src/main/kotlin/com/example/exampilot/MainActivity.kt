@@ -160,12 +160,20 @@ class MainActivity : FlutterActivity() {
                 "playPreview" -> {
                     val soundId = call.argument<String>("soundId") ?: "none"
                     val isAlarmGroup = call.argument<Boolean>("isAlarmGroup") ?: true
-                    previewManager.playPreview(soundId, isAlarmGroup) {
+                    val started = previewManager.playPreview(soundId, isAlarmGroup) {
                         runOnUiThread {
                             audioChannel?.invokeMethod("onPreviewCompleted", soundId)
                         }
                     }
-                    result.success(null)
+                    if (started) {
+                        result.success(null)
+                    } else {
+                        result.error(
+                            "RESOURCE_NOT_FOUND",
+                            "Tệp âm thanh '$soundId' không tồn tại trên thiết bị.",
+                            null,
+                        )
+                    }
                 }
 
                 "stopPreview" -> {

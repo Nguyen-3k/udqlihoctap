@@ -96,7 +96,7 @@ void main() {
 
       // Kiểm tra hiển thị đầy đủ 5 tab tiếng Việt
       expect(find.text('Tổng quan'), findsWidgets);
-      expect(find.text('Kế hoạch'), findsOneWidget);
+      expect(find.text('Lịch'), findsOneWidget);
       expect(find.text('Môn học'), findsOneWidget);
       expect(find.text('Thống kê'), findsOneWidget);
       expect(find.text('Cá nhân'), findsOneWidget);
@@ -104,7 +104,7 @@ void main() {
   );
 
   testWidgets(
-    'Chuyển tab Kế hoạch và Thống kê hoạt động trơn tru với hệ thống giao diện mới',
+    'Chuyển tab Lịch và Thống kê hoạt động trơn tru với hệ thống giao diện mới',
     (WidgetTester tester) async {
       await tester.pumpWidget(
         ExamPilotApp(taskRepository: taskRepo, subjectRepository: subjectRepo),
@@ -115,22 +115,17 @@ void main() {
       });
       await tester.pump();
 
-      // Chuyển sang tab Kế hoạch
-      await tester.tap(find.text('Kế hoạch'));
+      // Chuyển sang tab Lịch
+      await tester.tap(find.text('Lịch'));
       await tester.pumpAndSettle();
 
-      // Kiểm tra tiêu đề trang Kế hoạch và các bộ lọc
-      expect(find.text('Kế hoạch học tập'), findsOneWidget);
-      expect(find.text('Tất cả'), findsOneWidget);
-      expect(find.text('Chưa làm'), findsOneWidget);
-      expect(find.text('Đang làm'), findsOneWidget);
-      expect(find.text('Hoàn thành'), findsOneWidget);
+      // Kiểm tra tiêu đề trang Lịch cá nhân
+      expect(find.text('Lịch cá nhân'), findsWidgets);
 
       // Chuyển sang tab Thống kê
       await tester.tap(find.text('Thống kê'));
       await tester.pumpAndSettle();
 
-      expect(find.text('Thống kê học tập'), findsOneWidget);
       expect(find.text('Tỷ lệ hoàn thành nhiệm vụ'), findsOneWidget);
     },
   );
@@ -151,7 +146,6 @@ void main() {
       await tester.tap(find.text('Môn học'));
       await tester.pumpAndSettle();
 
-      expect(find.text('Môn học của tôi'), findsOneWidget);
       expect(find.text('Cơ sở dữ liệu'), findsWidgets);
 
       // Nhấn vào thẻ môn Cơ sở dữ liệu
@@ -169,7 +163,7 @@ void main() {
       await tester.pumpAndSettle();
 
       // Xác nhận quay lại tab Môn học an toàn
-      expect(find.text('Môn học của tôi'), findsOneWidget);
+      expect(find.text('Cơ sở dữ liệu'), findsWidgets);
     },
   );
 

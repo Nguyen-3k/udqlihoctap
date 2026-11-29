@@ -105,6 +105,33 @@ class SubjectRepository {
     }
   }
 
+  /// Thêm danh sách nhiều môn học mới theo lô (Batch insert - Phase 7B.1).
+  Future<void> insertSubjectsBatch(List<Subject> subjects) async {
+    if (subjects.isEmpty) return;
+    if (isWebPreview) {
+      for (final s in subjects) {
+        _webSubjects.removeWhere((item) => item.id == s.id);
+        _webSubjects.add(s);
+      }
+      return;
+    }
+
+    try {
+      final db = await _dbHelper!.database;
+      final batch = db.batch();
+      for (final s in subjects) {
+        batch.insert(
+          DatabaseHelper.tableSubjects,
+          s.toMap(),
+          conflictAlgorithm: ConflictAlgorithm.replace,
+        );
+      }
+      await batch.commit(noResult: true);
+    } catch (e) {
+      throw Exception('Không thể thêm danh sách môn học vào cơ sở dữ liệu: $e');
+    }
+  }
+
   /// Cập nhật thông tin một môn học đã có.
   Future<void> updateSubject(Subject subject) async {
     if (isWebPreview) {
@@ -151,6 +178,20 @@ class SubjectRepository {
       );
     } catch (e) {
       throw Exception('Không thể xóa môn học khỏi cơ sở dữ liệu: $e');
+    }
+  }
+
+  /// Xóa toàn bộ danh mục môn học (hỗ trợ đặt lại dữ liệu).
+  Future<void> clearAllSubjects() async {
+    if (isWebPreview) {
+      _webSubjects.clear();
+      return;
+    }
+    try {
+      final db = await _dbHelper!.database;
+      await db.delete(DatabaseHelper.tableSubjects);
+    } catch (e) {
+      throw Exception('Không thể xóa toàn bộ môn học: $e');
     }
   }
 

@@ -4,21 +4,24 @@ import '../models/study_activity.dart';
 import '../models/user_profile.dart';
 import '../services/audio_playback_gateway.dart';
 import '../services/notification_permission_service.dart';
+import '../services/pin_security_service.dart';
 import '../theme/app_colors.dart';
 import '../widgets/goals_edit_dialog.dart';
 import '../widgets/info_card.dart';
 import '../widgets/notification_settings_section.dart';
+import '../widgets/pin_dialogs.dart';
 import '../widgets/profile_edit_dialog.dart';
 
 /// Màn hình Hồ sơ cá nhân, Mục tiêu học tập và Cài đặt (Giai đoạn 5).
 /// Hoạt động hoàn toàn cục bộ, không có backend, không đăng nhập.
-class ProfileScreen extends StatelessWidget {
+class ProfileScreen extends StatefulWidget {
   final UserProfile profile;
   final List<StudyActivity> activities;
   final ValueChanged<UserProfile> onUpdateProfile;
   final void Function(double hours, int tasks) onUpdateGoals;
   final ValueChanged<String> onUpdateThemeMode;
   final ValueChanged<bool> onUpdateReminderEnabled;
+  final ValueChanged<bool>? onUpdateDailyMotivation;
   final UpdateNotificationPrefsCallback? onUpdateNotificationPrefs;
   final NotificationPermissionStatus permissionStatus;
   final Future<void> Function()? onRequestNotificationPermission;
@@ -28,13 +31,22 @@ class ProfileScreen extends StatelessWidget {
   final bool hasValidScheduleSource;
   final Future<void> Function() onResetStudyData;
   final Future<void> Function() onResetProfile;
-  final Future<void> Function() onResetSampleData;
+  final Future<void> Function()? onResetSampleData;
   final Future<void> Function() onResetAllData;
+  final Future<void> Function({
+    bool resetSubjects,
+    bool resetTasks,
+    bool resetSchedules,
+    bool resetSessions,
+    bool resetActivities,
+  })?
+  onResetSelectedData;
   final bool showDebugOptions;
   final DateTime? lastBackupTime;
   final Future<void> Function()? onBackupData;
   final Future<void> Function()? onRestoreData;
   final Future<bool> Function()? onScheduleTestAlarm;
+  final PinSecurityService? pinSecurityService;
 
   const ProfileScreen({
     super.key,
@@ -44,6 +56,7 @@ class ProfileScreen extends StatelessWidget {
     required this.onUpdateGoals,
     required this.onUpdateThemeMode,
     required this.onUpdateReminderEnabled,
+    this.onUpdateDailyMotivation,
     this.onUpdateNotificationPrefs,
     this.permissionStatus = const NotificationPermissionStatus.unknown(),
     this.onRequestNotificationPermission,
@@ -54,12 +67,14 @@ class ProfileScreen extends StatelessWidget {
     this.onScheduleTestAlarm,
     required this.onResetStudyData,
     required this.onResetProfile,
-    required this.onResetSampleData,
+    this.onResetSampleData,
     required this.onResetAllData,
+    this.onResetSelectedData,
     this.showDebugOptions = kDebugMode,
     this.lastBackupTime,
     this.onBackupData,
     this.onRestoreData,
+    this.pinSecurityService,
   });
 
   /// Tính toán tiến độ thực tế đạt mục tiêu trong tuần hiện tại (Thứ Hai -> Chủ Nhật)
@@ -102,6 +117,149 @@ class ProfileScreen extends StatelessWidget {
       actualHours: totalMinutes / 60.0,
       actualTasks: completedTaskIds.length,
     );
+  }
+
+  @override
+  State<ProfileScreen> createState() => _ProfileScreenState();
+}
+
+class _ProfileScreenState extends State<ProfileScreen> {
+  late final PinSecurityService _pinService;
+  bool _isPinSet = false;
+
+  UserProfile get profile => widget.profile;
+  List<StudyActivity> get activities => widget.activities;
+  ValueChanged<UserProfile> get onUpdateProfile => widget.onUpdateProfile;
+  void Function(double hours, int tasks) get onUpdateGoals =>
+      widget.onUpdateGoals;
+  ValueChanged<String> get onUpdateThemeMode => widget.onUpdateThemeMode;
+  ValueChanged<bool> get onUpdateReminderEnabled =>
+      widget.onUpdateReminderEnabled;
+  UpdateNotificationPrefsCallback? get onUpdateNotificationPrefs =>
+      widget.onUpdateNotificationPrefs;
+  NotificationPermissionStatus get permissionStatus => widget.permissionStatus;
+  Future<void> Function()? get onRequestNotificationPermission =>
+      widget.onRequestNotificationPermission;
+  Future<void> Function()? get onRequestExactAlarmPermission =>
+      widget.onRequestExactAlarmPermission;
+  Future<void> Function()? get onOpenSystemSettings =>
+      widget.onOpenSystemSettings;
+  AudioPlaybackGateway? get audioGateway => widget.audioGateway;
+  bool get hasValidScheduleSource => widget.hasValidScheduleSource;
+  Future<void> Function() get onResetStudyData => widget.onResetStudyData;
+  Future<void> Function() get onResetProfile => widget.onResetProfile;
+  Future<void> Function()? get onResetSampleData => widget.onResetSampleData;
+  Future<void> Function() get onResetAllData => widget.onResetAllData;
+  Future<void> Function({
+    bool resetSubjects,
+    bool resetTasks,
+    bool resetSchedules,
+    bool resetSessions,
+    bool resetActivities,
+  })?
+  get onResetSelectedData => widget.onResetSelectedData;
+  bool get showDebugOptions => widget.showDebugOptions;
+  DateTime? get lastBackupTime => widget.lastBackupTime;
+  Future<void> Function()? get onBackupData => widget.onBackupData;
+  Future<void> Function()? get onRestoreData => widget.onRestoreData;
+  Future<bool> Function()? get onScheduleTestAlarm =>
+      widget.onScheduleTestAlarm;
+
+  @override
+  void initState() {
+    super.initState();
+    _pinService = widget.pinSecurityService ?? PinSecurityService();
+    _loadPinStatus();
+  }
+
+  Future<void> _loadPinStatus() async {
+    final isSet = await _pinService.isPinSet();
+    if (mounted) {
+      setState(() {
+        _isPinSet = isSet;
+      });
+    }
+  }
+
+  Future<bool> _ensurePinVerified(BuildContext context) async {
+    if (!_isPinSet) return true;
+    if (!context.mounted) return false;
+    final verified = await showDialog<dynamic>(
+      context: context,
+      barrierDismissible: false,
+      builder: (ctx) => PinVerifyDialog(
+        pinService: _pinService,
+        title: 'Xác nhận mã PIN',
+        subtitle: 'Vui lòng nhập mã PIN bảo mật để xác nhận thao tác này.',
+      ),
+    );
+    if (verified == null || verified == false) return false;
+    if (verified is String) return verified.isNotEmpty;
+    return true;
+  }
+
+  Future<void> _openPinSetupDialog(BuildContext context) async {
+    final result = await showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (ctx) => PinSetupDialog(pinService: _pinService),
+    );
+    if (result == true) {
+      await _loadPinStatus();
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Đã thiết lập mã PIN bảo mật thành công!'),
+          backgroundColor: AppColors.success,
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+    }
+  }
+
+  Future<void> _openPinChangeDialog(BuildContext context) async {
+    final result = await showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (ctx) => PinChangeDialog(pinService: _pinService),
+    );
+    if (result == true) {
+      await _loadPinStatus();
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Đã đổi mã PIN bảo mật thành công!'),
+          backgroundColor: AppColors.success,
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+    }
+  }
+
+  Future<void> _openPinDisableDialog(BuildContext context) async {
+    final pin = await showDialog<String>(
+      context: context,
+      barrierDismissible: false,
+      builder: (ctx) => PinVerifyDialog(
+        pinService: _pinService,
+        title: 'Tắt bảo vệ bằng mã PIN',
+        subtitle: 'Vui lòng nhập mã PIN hiện tại để tắt tính năng bảo vệ.',
+      ),
+    );
+    if (pin != null) {
+      final success = await _pinService.disablePin(currentPin: pin);
+      if (success) {
+        await _loadPinStatus();
+        if (!context.mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Đã tắt bảo vệ bằng mã PIN.'),
+            backgroundColor: AppColors.textSecondary,
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+      }
+    }
   }
 
   void _openEditProfileDialog(BuildContext context) {
@@ -179,7 +337,7 @@ class ProfileScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final goalProgress = calculateWeeklyGoalProgress(
+    final goalProgress = ProfileScreen.calculateWeeklyGoalProgress(
       profile: profile,
       activities: activities,
     );
@@ -199,7 +357,11 @@ class ProfileScreen extends StatelessWidget {
         _buildSettingsSection(context),
         const SizedBox(height: 16),
 
-        // 4. Khối Sao lưu & Khôi phục dữ liệu
+        // 4. Khối Bảo mật và mã PIN (Phase 7A.3)
+        _buildPinSecuritySection(context),
+        const SizedBox(height: 16),
+
+        // 5. Khối Sao lưu & Khôi phục dữ liệu
         _buildBackupRestoreSection(context),
         const SizedBox(height: 16),
 
@@ -708,10 +870,13 @@ class ProfileScreen extends StatelessWidget {
         ),
         const SizedBox(height: 10),
 
-        // Cài đặt 2: Thông báo, Báo thức & Âm thanh (Phase 4)
+        // Cài đặt 2: Thông báo, Báo thức & Âm thanh (Phase 4 & Phase 7A.3)
         NotificationSettingsSection(
           profile: profile,
+          showMasterSwitch: false,
+          showPermissionCard: false,
           onUpdateReminderEnabled: onUpdateReminderEnabled,
+          onUpdateDailyMotivation: widget.onUpdateDailyMotivation,
           onUpdateNotificationPrefs: onUpdateNotificationPrefs,
           permissionStatus: permissionStatus,
           onRequestNotificationPermission: onRequestNotificationPermission,
@@ -731,6 +896,148 @@ class ProfileScreen extends StatelessWidget {
           subtitle: kIsWeb
               ? 'Dữ liệu hồ sơ và cài đặt được lưu trên trình duyệt của bạn phục vụ xem trước giao diện.'
               : 'Dữ liệu hồ sơ, mục tiêu và kế hoạch học tập được lưu trữ an toàn ngay trên thiết bị của bạn, bảo đảm quyền riêng tư và hoạt động mượt mà không cần mạng internet.',
+        ),
+      ],
+    );
+  }
+
+  // --- WIDGET BẢO MẬT VÀ MÃ PIN (PHASE 7A.3) ---
+
+  Widget _buildPinSecuritySection(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          'Bảo mật và mã PIN',
+          style: TextStyle(
+            fontSize: 16,
+            fontWeight: FontWeight.bold,
+            color: context.textPrimaryColor,
+          ),
+        ),
+        const SizedBox(height: 10),
+        Container(
+          padding: const EdgeInsets.all(16),
+          decoration: BoxDecoration(
+            color: context.surfaceColor,
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(color: context.borderColor),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Container(
+                    padding: const EdgeInsets.all(8),
+                    decoration: BoxDecoration(
+                      color: _isPinSet
+                          ? AppColors.success.withValues(alpha: 0.12)
+                          : AppColors.primaryContainer,
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: Icon(
+                      _isPinSet
+                          ? Icons.lock_rounded
+                          : Icons.lock_outline_rounded,
+                      color: _isPinSet ? AppColors.success : AppColors.primary,
+                      size: 22,
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            Text(
+                              'Mã PIN bảo vệ',
+                              style: TextStyle(
+                                fontSize: 15,
+                                fontWeight: FontWeight.w700,
+                                color: context.textPrimaryColor,
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 8,
+                                vertical: 2,
+                              ),
+                              decoration: BoxDecoration(
+                                color: _isPinSet
+                                    ? AppColors.success.withValues(alpha: 0.15)
+                                    : context.surfaceMutedColor,
+                                borderRadius: BorderRadius.circular(6),
+                              ),
+                              child: Text(
+                                _isPinSet ? 'Đang bảo vệ' : 'Chưa bật',
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w600,
+                                  color: _isPinSet
+                                      ? AppColors.success
+                                      : context.textSecondaryColor,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 3),
+                        Text(
+                          _isPinSet
+                              ? 'Yêu cầu mã PIN trước khi khôi phục hoặc đặt lại dữ liệu.'
+                              : 'Thiết lập mã PIN để bảo vệ các thao tác đặt lại và khôi phục.',
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: context.textSecondaryColor,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 14),
+              if (!_isPinSet)
+                SizedBox(
+                  width: double.infinity,
+                  child: FilledButton.icon(
+                    key: const ValueKey('setup_pin_button'),
+                    onPressed: () => _openPinSetupDialog(context),
+                    icon: const Icon(Icons.pin_rounded, size: 18),
+                    label: const Text('Thiết lập mã PIN'),
+                  ),
+                )
+              else
+                Row(
+                  children: [
+                    Expanded(
+                      child: OutlinedButton.icon(
+                        key: const ValueKey('change_pin_button'),
+                        onPressed: () => _openPinChangeDialog(context),
+                        icon: const Icon(Icons.password_rounded, size: 16),
+                        label: const Text('Đổi mã PIN'),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: OutlinedButton.icon(
+                        key: const ValueKey('disable_pin_button'),
+                        onPressed: () => _openPinDisableDialog(context),
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: AppColors.error,
+                          side: const BorderSide(color: AppColors.error),
+                        ),
+                        icon: const Icon(Icons.lock_open_rounded, size: 16),
+                        label: const Text('Tắt bảo vệ'),
+                      ),
+                    ),
+                  ],
+                ),
+            ],
+          ),
         ),
       ],
     );
@@ -799,13 +1106,266 @@ class ProfileScreen extends StatelessWidget {
           title: 'Khôi phục dữ liệu',
           subtitle:
               'Nhập tệp sao lưu hoặc mã JSON đã lưu để phục hồi toàn bộ dữ liệu và tiến trình học tập.',
-          onTap: onRestoreData != null ? () => onRestoreData!() : null,
+          onTap: onRestoreData != null
+              ? () async {
+                  final pinVerified = await _ensurePinVerified(context);
+                  if (!pinVerified) return;
+                  await onRestoreData!();
+                }
+              : null,
         ),
       ],
     );
   }
 
   // --- WIDGET QUẢN LÝ DỮ LIỆU & ĐẶT LẠI ---
+
+  void _openSelectiveResetDialog(BuildContext context) {
+    bool resetSubjects = false;
+    bool resetTasks = false;
+    bool resetSchedules = false;
+    bool resetSessions = false;
+    bool resetActivities = false;
+
+    showDialog<void>(
+      context: context,
+      builder: (dialogCtx) {
+        return StatefulBuilder(
+          builder: (ctx, setDialogState) {
+            final hasSelection =
+                resetSubjects ||
+                resetTasks ||
+                resetSchedules ||
+                resetSessions ||
+                resetActivities;
+
+            return AlertDialog(
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(16),
+              ),
+              title: Row(
+                children: [
+                  Container(
+                    padding: const EdgeInsets.all(8),
+                    decoration: BoxDecoration(
+                      color: ctx.primaryContainerColor,
+                      shape: BoxShape.circle,
+                    ),
+                    child: const Icon(
+                      Icons.checklist_rounded,
+                      color: AppColors.primary,
+                      size: 20,
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      'Đặt lại theo nhóm dữ liệu',
+                      style: TextStyle(
+                        fontSize: 17,
+                        fontWeight: FontWeight.bold,
+                        color: ctx.textPrimaryColor,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              content: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Chọn các nhóm dữ liệu bạn muốn xóa sạch:',
+                      style: TextStyle(
+                        fontSize: 13,
+                        color: ctx.textSecondaryColor,
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    Row(
+                      children: [
+                        TextButton(
+                          onPressed: () {
+                            setDialogState(() {
+                              resetSubjects = true;
+                              resetTasks = true;
+                              resetSchedules = true;
+                              resetSessions = true;
+                              resetActivities = true;
+                            });
+                          },
+                          child: const Text('Chọn tất cả'),
+                        ),
+                        const SizedBox(width: 8),
+                        TextButton(
+                          onPressed: () {
+                            setDialogState(() {
+                              resetSubjects = false;
+                              resetTasks = false;
+                              resetSchedules = false;
+                              resetSessions = false;
+                              resetActivities = false;
+                            });
+                          },
+                          child: const Text('Bỏ chọn tất cả'),
+                        ),
+                      ],
+                    ),
+                    const Divider(height: 1),
+                    CheckboxListTile(
+                      value: resetSubjects,
+                      onChanged: (val) =>
+                          setDialogState(() => resetSubjects = val ?? false),
+                      title: const Text(
+                        'Danh mục môn học',
+                        style: TextStyle(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      subtitle: const Text(
+                        'Xóa tất cả các môn học đã thêm vào ứng dụng',
+                        style: TextStyle(fontSize: 12),
+                      ),
+                      contentPadding: EdgeInsets.zero,
+                    ),
+                    CheckboxListTile(
+                      value: resetTasks,
+                      onChanged: (val) =>
+                          setDialogState(() => resetTasks = val ?? false),
+                      title: const Text(
+                        'Công việc học tập & hạn chót',
+                        style: TextStyle(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      subtitle: const Text(
+                        'Xóa tất cả các nhiệm vụ bài tập và hạn hoàn thành',
+                        style: TextStyle(fontSize: 12),
+                      ),
+                      contentPadding: EdgeInsets.zero,
+                    ),
+                    CheckboxListTile(
+                      value: resetSchedules,
+                      onChanged: (val) =>
+                          setDialogState(() => resetSchedules = val ?? false),
+                      title: const Text(
+                        'Thời khóa biểu & Lịch học theo ngày',
+                        style: TextStyle(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      subtitle: const Text(
+                        'Xóa toàn bộ lịch học cố định theo tuần và lịch theo ngày',
+                        style: TextStyle(fontSize: 12),
+                      ),
+                      contentPadding: EdgeInsets.zero,
+                    ),
+                    CheckboxListTile(
+                      value: resetSessions,
+                      onChanged: (val) =>
+                          setDialogState(() => resetSessions = val ?? false),
+                      title: const Text(
+                        'Lịch sử phiên học (Study Timer)',
+                        style: TextStyle(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      subtitle: const Text(
+                        'Xóa nhật ký bấm giờ học và các phiên học đã hoàn thành',
+                        style: TextStyle(fontSize: 12),
+                      ),
+                      contentPadding: EdgeInsets.zero,
+                    ),
+                    CheckboxListTile(
+                      value: resetActivities,
+                      onChanged: (val) =>
+                          setDialogState(() => resetActivities = val ?? false),
+                      title: const Text(
+                        'Nhật ký hoạt động & Chuỗi Streak',
+                        style: TextStyle(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      subtitle: const Text(
+                        'Xóa chuỗi ngày học liên tục và điểm hoạt động',
+                        style: TextStyle(fontSize: 12),
+                      ),
+                      contentPadding: EdgeInsets.zero,
+                    ),
+                  ],
+                ),
+              ),
+              actions: [
+                OutlinedButton(
+                  onPressed: () => Navigator.of(dialogCtx).pop(),
+                  child: const Text('Hủy'),
+                ),
+                FilledButton(
+                  onPressed: hasSelection
+                      ? () async {
+                          Navigator.of(dialogCtx).pop();
+                          final selectedNames = <String>[];
+                          if (resetSubjects) {
+                            selectedNames.add('Danh mục môn học');
+                          }
+                          if (resetTasks) {
+                            selectedNames.add('Công việc học tập & hạn chót');
+                          }
+                          if (resetSchedules) {
+                            selectedNames.add(
+                              'Thời khóa biểu & Lịch học theo ngày',
+                            );
+                          }
+                          if (resetSessions) {
+                            selectedNames.add(
+                              'Lịch sử phiên học (Study Timer)',
+                            );
+                          }
+                          if (resetActivities) {
+                            selectedNames.add(
+                              'Nhật ký hoạt động & Chuỗi ngày học (Streak)',
+                            );
+                          }
+
+                          final pinVerified = await _ensurePinVerified(context);
+                          if (!pinVerified) return;
+                          if (!context.mounted) return;
+
+                          _showConfirmationDialog(
+                            context,
+                            title: 'Xác nhận xóa dữ liệu đã chọn?',
+                            message:
+                                'Các nhóm dữ liệu sau sẽ bị xóa vĩnh viễn:\n\n${selectedNames.map((n) => '• $n').join('\n')}\n\nHành động này không thể hoàn tác!',
+                            confirmLabel: 'Xác nhận xóa',
+                            onConfirm: () async {
+                              if (onResetSelectedData != null) {
+                                await onResetSelectedData!(
+                                  resetSubjects: resetSubjects,
+                                  resetTasks: resetTasks,
+                                  resetSchedules: resetSchedules,
+                                  resetSessions: resetSessions,
+                                  resetActivities: resetActivities,
+                                );
+                              }
+                            },
+                          );
+                        }
+                      : null,
+                  child: const Text('Tiếp tục'),
+                ),
+              ],
+            );
+          },
+        );
+      },
+    );
+  }
 
   Widget _buildDataManagementSection(BuildContext context) {
     return Column(
@@ -821,14 +1381,28 @@ class ProfileScreen extends StatelessWidget {
         ),
         const SizedBox(height: 10),
 
-        // 1. Đặt lại dữ liệu học tập (xóa công việc, hoạt động, streak; giữ hồ sơ và môn học)
+        // 1. Đặt lại theo từng nhóm dữ liệu có chọn lọc
+        InfoCard(
+          icon: Icons.checklist_rounded,
+          iconColor: AppColors.primary,
+          title: 'Đặt lại theo nhóm dữ liệu',
+          subtitle:
+              'Lựa chọn từng nhóm dữ liệu (môn học, công việc, thời khóa biểu, phiên học, streak) để xóa theo nhu cầu.',
+          onTap: () => _openSelectiveResetDialog(context),
+        ),
+        const SizedBox(height: 8),
+
+        // 2. Đặt lại dữ liệu học tập (giữ nguyên hồ sơ và môn học)
         InfoCard(
           icon: Icons.cleaning_services_outlined,
           iconColor: AppColors.priorityMedium,
           title: 'Đặt lại dữ liệu học tập',
           subtitle:
               'Xóa toàn bộ nhiệm vụ, lịch sử hoạt động và chuỗi học tập (Streak). Thông tin hồ sơ cá nhân và môn học được giữ nguyên.',
-          onTap: () {
+          onTap: () async {
+            final pinVerified = await _ensurePinVerified(context);
+            if (!pinVerified) return;
+            if (!context.mounted) return;
             _showConfirmationDialog(
               context,
               title: 'Đặt lại toàn bộ dữ liệu học tập?',
@@ -841,14 +1415,17 @@ class ProfileScreen extends StatelessWidget {
         ),
         const SizedBox(height: 8),
 
-        // 2. Đặt lại thông tin cá nhân (giữ nguyên dữ liệu học tập và môn học)
+        // 3. Đặt lại thông tin cá nhân (giữ nguyên dữ liệu học tập và môn học)
         InfoCard(
           icon: Icons.person_remove_outlined,
           iconColor: AppColors.priorityMedium,
           title: 'Đặt lại hồ sơ cá nhân',
           subtitle:
               'Xóa tên, trường đại học, ngành học và đưa mục tiêu học tập về mặc định. Dữ liệu công việc và môn học được giữ nguyên.',
-          onTap: () {
+          onTap: () async {
+            final pinVerified = await _ensurePinVerified(context);
+            if (!pinVerified) return;
+            if (!context.mounted) return;
             _showConfirmationDialog(
               context,
               title: 'Đặt lại hồ sơ cá nhân?',
@@ -868,7 +1445,10 @@ class ProfileScreen extends StatelessWidget {
           title: 'Khôi phục toàn bộ ứng dụng',
           subtitle:
               'Xóa hoàn toàn mọi dữ liệu người dùng tạo (hồ sơ, môn học, công việc, hoạt động) và đưa về trạng thái xuất xưởng ban đầu.',
-          onTap: () {
+          onTap: () async {
+            final pinVerified = await _ensurePinVerified(context);
+            if (!pinVerified) return;
+            if (!context.mounted) return;
             _showConfirmationDialog(
               context,
               title: 'Xác nhận khôi phục toàn bộ?',
@@ -879,28 +1459,6 @@ class ProfileScreen extends StatelessWidget {
             );
           },
         ),
-
-        // 4. Khôi phục dữ liệu mẫu: Chỉ hiển thị trong debug/testing mode
-        if (showDebugOptions) ...[
-          const SizedBox(height: 8),
-          InfoCard(
-            icon: Icons.refresh_rounded,
-            iconColor: AppColors.primary,
-            title: 'Khôi phục dữ liệu mẫu (Thử nghiệm)',
-            subtitle:
-                'Nạp lại 4 môn học mặc định và 3 nhiệm vụ mẫu ban đầu phục vụ kiểm thử giao diện.',
-            onTap: () {
-              _showConfirmationDialog(
-                context,
-                title: 'Khôi phục dữ liệu mẫu?',
-                message:
-                    'Hành động này sẽ ghi lại các môn học mặc định và công việc mẫu. Thông tin hồ sơ cá nhân của bạn sẽ được giữ nguyên.',
-                confirmLabel: 'Khôi phục mẫu',
-                onConfirm: onResetSampleData,
-              );
-            },
-          ),
-        ],
       ],
     );
   }

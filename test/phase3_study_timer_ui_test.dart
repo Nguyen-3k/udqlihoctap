@@ -643,8 +643,8 @@ void main() {
           findsOneWidget,
         );
 
-        // Chuyển sang tab Kế hoạch & Môn học -> Mini Timer vẫn hiện đúng
-        await tester.tap(find.text('Kế hoạch'));
+        // Chuyển sang tab Lịch & Môn học -> Mini Timer vẫn hiện đúng
+        await tester.tap(find.text('Lịch'));
         await tester.pumpAndSettle();
         expect(
           find.byKey(const ValueKey('floating_mini_timer_bar')),

@@ -26,7 +26,9 @@ class GoogleMlKitTextRecognizer implements ImageTextRecognizer {
     }
 
     if (image.bytes.isEmpty) {
-      return const OcrRecognitionResult.error('Tệp ảnh có dung lượng rỗng (0 bytes).');
+      return const OcrRecognitionResult.error(
+        'Tệp ảnh có dung lượng rỗng (0 bytes).',
+      );
     }
 
     final recognizer = TextRecognizer(script: TextRecognitionScript.latin);
@@ -100,7 +102,9 @@ class GoogleMlKitTextRecognizer implements ImageTextRecognizer {
         status: OcrEngineStatus.success,
       );
     } catch (e) {
-      return OcrRecognitionResult.error('Lỗi trong quá trình nhận diện OCR: $e');
+      return OcrRecognitionResult.error(
+        'Lỗi trong quá trình nhận diện OCR: $e',
+      );
     } finally {
       // 5. Đóng TextRecognizer đúng vòng đời để giải phóng tài nguyên Native
       try {

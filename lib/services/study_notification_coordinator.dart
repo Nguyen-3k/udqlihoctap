@@ -12,6 +12,7 @@ import 'alarm_service.dart';
 import 'alarm_state_manager.dart';
 import 'alarm_store.dart';
 import 'audio_playback_gateway.dart';
+import 'motivational_notification_service.dart';
 import 'notification_permission_service.dart';
 import 'notification_scheduler.dart';
 import 'notification_service.dart';
@@ -36,6 +37,7 @@ class StudyNotificationCoordinator extends ChangeNotifier {
   late final NotificationScheduler scheduler;
   final StudySessionPlatformBridge sessionBridge;
   final TimerClock clock;
+  final MotivationalNotificationService motivationalService;
   final List<ScheduledStudySlot> Function()? scheduleSlotsProvider;
   final List<StudyTask> Function()? tasksProvider;
   final bool ownsAudioGateway;
@@ -66,6 +68,7 @@ class StudyNotificationCoordinator extends ChangeNotifier {
     AudioPlaybackGateway? audioGateway,
     AlarmStateManager? alarmStateManager,
     NotificationScheduler? scheduler,
+    MotivationalNotificationService? motivationalService,
     AlarmStore? alarmStore,
     AlarmPlatformBridge? alarmPlatformBridge,
     StudySessionPlatformBridge? sessionBridge,
@@ -84,6 +87,7 @@ class StudyNotificationCoordinator extends ChangeNotifier {
          alarmStateManager: alarmStateManager,
          ownsAlarmStateManager: alarmStateManager == null,
          scheduler: scheduler,
+         motivationalService: motivationalService,
          alarmStore: alarmStore,
          alarmPlatformBridge: alarmPlatformBridge,
          sessionBridge: sessionBridge ?? NativeStudySessionBridge(),
@@ -102,6 +106,7 @@ class StudyNotificationCoordinator extends ChangeNotifier {
     required AlarmStateManager? alarmStateManager,
     required this.ownsAlarmStateManager,
     required NotificationScheduler? scheduler,
+    required MotivationalNotificationService? motivationalService,
     required AlarmStore? alarmStore,
     required AlarmPlatformBridge? alarmPlatformBridge,
     required this.sessionBridge,
@@ -110,6 +115,12 @@ class StudyNotificationCoordinator extends ChangeNotifier {
     required this.tasksProvider,
     required ValueChanged<AlarmRecord>? onAlarmStartStudyRequested,
   }) : _profile = initialProfile,
+       motivationalService =
+           motivationalService ??
+           MotivationalNotificationService(
+             notificationService: notificationService,
+             clock: clock,
+           ),
        alarmStateManager =
            alarmStateManager ??
            AlarmStateManager(
@@ -196,6 +207,7 @@ class StudyNotificationCoordinator extends ChangeNotifier {
     await refreshPermissions();
     await syncSchedules();
     await syncTaskDeadlines();
+    await syncDailyMotivation();
   }
 
   void bindTimerEngine(StudyTimerEngine engine) {
@@ -227,6 +239,7 @@ class StudyNotificationCoordinator extends ChangeNotifier {
 
   Future<NotificationPermissionStatus> refreshPermissions() async {
     _permissionStatus = await permissionService.checkStatus();
+    await syncDailyMotivation();
     _notifySafely();
     return _permissionStatus;
   }
@@ -272,6 +285,7 @@ class StudyNotificationCoordinator extends ChangeNotifier {
     if (!nextProfile.reminderEnabled) {
       await _cancelScheduledBreakEndNotification();
       await syncTaskDeadlines(const []);
+      await syncDailyMotivation();
       _lastSyncReport = await scheduler.syncScheduledSlots(
         slots: const [],
         profile: nextProfile,
@@ -286,6 +300,7 @@ class StudyNotificationCoordinator extends ChangeNotifier {
     }
     await refreshPermissions();
     await syncSchedules();
+    await syncDailyMotivation();
   }
 
   /// Đồng bộ lại sau khi Restore Backup hoặc Reset dữ liệu:
@@ -303,6 +318,21 @@ class StudyNotificationCoordinator extends ChangeNotifier {
     await scheduler.cancelAllScheduledRemindersAndAlarms();
     await refreshPermissions();
     await syncSchedules();
+    await syncDailyMotivation();
+  }
+
+  /// Đồng bộ lịch thông báo động viên học tập hằng ngày (Phase 7D).
+  Future<MotivationalScheduleResult> syncDailyMotivation() async {
+    return await motivationalService.syncDailyMotivation(
+      profile: _profile,
+      hasNotificationPermission: _permissionStatus.notificationsGranted,
+    );
+  }
+
+  /// Hủy riêng thông báo động viên hằng ngày mà không ảnh hưởng tới bất kỳ
+  /// báo thức hay lịch học nào khác.
+  Future<void> cancelDailyMotivation() async {
+    await motivationalService.cancelDailyMotivation();
   }
 
   Future<ScheduleSyncReport> syncSchedules([

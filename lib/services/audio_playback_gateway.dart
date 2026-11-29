@@ -85,6 +85,7 @@ class PlatformAudioPlaybackGateway extends AudioPlaybackGateway {
 
     if (kIsWeb) {
       await _webPlayer.playSystemTone(
+        soundId: soundId,
         isAlarmGroup: group == SoundGroup.alarm,
         loop: false,
         onEnded: () {
@@ -143,6 +144,7 @@ class PlatformAudioPlaybackGateway extends AudioPlaybackGateway {
     if (_disposed || soundId == 'none') return;
     if (kIsWeb) {
       await _webPlayer.playSystemTone(
+        soundId: soundId,
         isAlarmGroup: group == SoundGroup.alarm,
         loop: false,
       );
@@ -160,7 +162,11 @@ class PlatformAudioPlaybackGateway extends AudioPlaybackGateway {
     _notifySafely();
 
     if (kIsWeb && soundId != 'none') {
-      await _webPlayer.playSystemTone(isAlarmGroup: true, loop: true);
+      await _webPlayer.playSystemTone(
+        soundId: soundId,
+        isAlarmGroup: true,
+        loop: true,
+      );
     }
   }
 

@@ -15,11 +15,7 @@ class TimetableImage {
   final Uint8List bytes;
   final String? path;
 
-  const TimetableImage({
-    required this.name,
-    required this.bytes,
-    this.path,
-  });
+  const TimetableImage({required this.name, required this.bytes, this.path});
 
   double get sizeInKb => bytes.lengthInBytes / 1024.0;
   double get sizeInMb => sizeInKb / 1024.0;
@@ -114,28 +110,25 @@ class OcrRecognitionResult {
   const OcrRecognitionResult.unsupported({
     String message =
         'Google ML Kit On-Device OCR chỉ khả dụng trên thiết bị di động (Android / iOS).',
-  })  : rawText = '',
-        textBlocks = const [],
-        structuredBlocks = const [],
-        isSuccess = false,
-        errorMessage = message,
-        status = OcrEngineStatus.unsupported;
+  }) : rawText = '',
+       textBlocks = const [],
+       structuredBlocks = const [],
+       isSuccess = false,
+       errorMessage = message,
+       status = OcrEngineStatus.unsupported;
 
   /// Khởi tạo lỗi
   const OcrRecognitionResult.error(String message)
-      : rawText = '',
-        textBlocks = const [],
-        structuredBlocks = const [],
-        isSuccess = false,
-        errorMessage = message,
-        status = OcrEngineStatus.error;
+    : rawText = '',
+      textBlocks = const [],
+      structuredBlocks = const [],
+      isSuccess = false,
+      errorMessage = message,
+      status = OcrEngineStatus.error;
 }
 
 /// Nguồn cấp ảnh: Camera trực tiếp hoặc Thư viện ảnh thiết bị
-enum TimetableImageSource {
-  camera,
-  gallery,
-}
+enum TimetableImageSource { camera, gallery }
 
 // ============================================================================
 // 1. GIAO DIỆN CHỌN VÀ QUẢN LÝ ẢNH (IMAGE PICKER ABSTRACTION)
@@ -163,7 +156,9 @@ class DeviceTimetableImagePicker implements TimetableImagePicker {
 
       final xFile = await _imagePicker.pickImage(
         source: imgSource,
-        imageQuality: 95,
+        maxWidth: 2048,
+        maxHeight: 2048,
+        imageQuality: 90,
       );
 
       if (xFile != null) {
@@ -209,11 +204,7 @@ class DeviceTimetableImagePicker implements TimetableImagePicker {
         }
 
         if (bytes != null && bytes.isNotEmpty) {
-          return TimetableImage(
-            name: file.name,
-            bytes: bytes,
-            path: file.path,
-          );
+          return TimetableImage(name: file.name, bytes: bytes, path: file.path);
         }
       } catch (_) {}
     }
@@ -300,7 +291,9 @@ class PatternBasedTimetableTextParser implements ImageTimetableTextParser {
     required List<Subject> existingSubjects,
     required List<ClassSchedule> existingSchedules,
   }) {
-    if (rawText.trim().isEmpty && textBlocks.isEmpty && structuredBlocks.isEmpty) {
+    if (rawText.trim().isEmpty &&
+        textBlocks.isEmpty &&
+        structuredBlocks.isEmpty) {
       return const [];
     }
 
@@ -356,7 +349,9 @@ class PatternBasedTimetableTextParser implements ImageTimetableTextParser {
   }
 
   /// Phân vùng các khối OCR thành từng bảng tuần riêng biệt dựa vào các hàng tiêu đề thứ
-  List<List<OcrTextBlock>> _partitionIntoTableSections(List<OcrTextBlock> blocks) {
+  List<List<OcrTextBlock>> _partitionIntoTableSections(
+    List<OcrTextBlock> blocks,
+  ) {
     if (blocks.isEmpty) return [];
 
     final List<OcrTextBlock> dayHeaderBlocks = [];
@@ -381,7 +376,10 @@ class PatternBasedTimetableTextParser implements ImageTimetableTextParser {
       final prev = currentRow.last;
       final curr = dayHeaderBlocks[i];
       final yDiff = (curr.centerY - prev.centerY).abs();
-      final threshold = (prev.height > 0 ? prev.height * 1.5 : 35.0).clamp(25.0, 60.0);
+      final threshold = (prev.height > 0 ? prev.height * 1.5 : 35.0).clamp(
+        25.0,
+        60.0,
+      );
 
       if (yDiff <= threshold) {
         currentRow.add(curr);
@@ -405,13 +403,19 @@ class PatternBasedTimetableTextParser implements ImageTimetableTextParser {
     for (int k = 0; k < headerRows.length - 1; k++) {
       final rowK = headerRows[k];
       final rowNext = headerRows[k + 1];
-      final maxBottomK = rowK.map((b) => b.bottom).reduce((a, b) => a > b ? a : b);
-      final minTopNext = rowNext.map((b) => b.top).reduce((a, b) => a < b ? a : b);
+      final maxBottomK = rowK
+          .map((b) => b.bottom)
+          .reduce((a, b) => a > b ? a : b);
+      final minTopNext = rowNext
+          .map((b) => b.top)
+          .reduce((a, b) => a < b ? a : b);
       splitY.add((maxBottomK + minTopNext) / 2);
     }
 
-    final List<List<OcrTextBlock>> resultSections =
-        List.generate(headerRows.length, (_) => []);
+    final List<List<OcrTextBlock>> resultSections = List.generate(
+      headerRows.length,
+      (_) => [],
+    );
 
     for (final b in blocks) {
       int targetSec = 0;
@@ -473,12 +477,14 @@ class PatternBasedTimetableTextParser implements ImageTimetableTextParser {
         rightB = (curr.block.right + next.block.left) / 2;
       }
 
-      colBounds.add(_ColumnBounds(
-        dayOfWeek: curr.dayOfWeek,
-        headerBlock: curr.block,
-        leftBound: leftB,
-        rightBound: rightB,
-      ));
+      colBounds.add(
+        _ColumnBounds(
+          dayOfWeek: curr.dayOfWeek,
+          headerBlock: curr.block,
+          leftBound: leftB,
+          rightBound: rightB,
+        ),
+      );
     }
 
     // 2. Tìm các hàng tiêu đề Buổi / Ca (Session Rows) ví dụ: "Sáng", "Chiều", "Tối"
@@ -529,20 +535,24 @@ class PatternBasedTimetableTextParser implements ImageTimetableTextParser {
           bottomB = (curr.block.bottom + next.block.top) / 2;
         }
 
-        rowBounds.add(_RowBounds(
-          sessionName: curr.sessionName,
-          headerBlock: curr.block,
-          topBound: topB,
-          bottomBound: bottomB,
-        ));
+        rowBounds.add(
+          _RowBounds(
+            sessionName: curr.sessionName,
+            headerBlock: curr.block,
+            topBound: topB,
+            bottomBound: bottomB,
+          ),
+        );
       }
 
       // Gom nội dung vào từng ô giao thoa (Column X, Row Y)
       for (final col in colBounds) {
         for (final row in rowBounds) {
           final cellBlocks = contentBlocks.where((b) {
-            final inX = b.centerX >= col.leftBound && b.centerX < col.rightBound;
-            final inY = b.centerY >= row.topBound && b.centerY < row.bottomBound;
+            final inX =
+                b.centerX >= col.leftBound && b.centerX < col.rightBound;
+            final inY =
+                b.centerY >= row.topBound && b.centerY < row.bottomBound;
             return inX && inY;
           }).toList();
 
@@ -614,8 +624,8 @@ class PatternBasedTimetableTextParser implements ImageTimetableTextParser {
     final blocks = textBlocks.isNotEmpty
         ? textBlocks
         : (structuredBlocks.isNotEmpty
-            ? structuredBlocks.map((b) => b.text).toList()
-            : rawText.split(RegExp(r'\n{2,}')));
+              ? structuredBlocks.map((b) => b.text).toList()
+              : rawText.split(RegExp(r'\n{2,}')));
 
     final chunks = <String>[];
     for (final b in blocks) {
@@ -624,13 +634,17 @@ class PatternBasedTimetableTextParser implements ImageTimetableTextParser {
       if (_isNoiseOrHeader(trimmed)) continue;
 
       // Nếu khối này chứa nhiều HP:, tách theo HP:
-      if (RegExp(r'(?:^|\n)(?:HP|Học\s*phần)[:\.\s]+', caseSensitive: false)
-              .allMatches(trimmed)
-              .length >
+      if (RegExp(
+            r'(?:^|\n)(?:HP|Học\s*phần)[:\.\s]+',
+            caseSensitive: false,
+          ).allMatches(trimmed).length >
           1) {
-        final subChunks = trimmed.split(RegExp(
+        final subChunks = trimmed.split(
+          RegExp(
             r'(?=(?:^|\n)(?:HP|Học\s*phần)[:\.\s]+)',
-            caseSensitive: false));
+            caseSensitive: false,
+          ),
+        );
         for (final sc in subChunks) {
           if (sc.trim().isNotEmpty && !_isNoiseOrHeader(sc.trim())) {
             chunks.add(sc.trim());
@@ -712,7 +726,9 @@ class PatternBasedTimetableTextParser implements ImageTimetableTextParser {
     }
 
     // Nếu chưa có giờ đồng hồ nhưng có tiết học, thực hiện mapping giờ chuẩn đại học
-    if ((startTime == null || endTime == null) && pStart != null && pEnd != null) {
+    if ((startTime == null || endTime == null) &&
+        pStart != null &&
+        pEnd != null) {
       final mapped = _mapPeriodsToTime(pStart, pEnd, sessionHint: sessionHint);
       if (mapped != null) {
         startTime = mapped.start;
@@ -726,7 +742,12 @@ class PatternBasedTimetableTextParser implements ImageTimetableTextParser {
     if (teacherMatch != null) {
       teacher = teacherMatch.group(1)?.trim() ?? '';
       teacher = teacher
-          .split(RegExp(r'(?:Phòng|Phong|P\.|PM|Room|Meet|Zoom)', caseSensitive: false))
+          .split(
+            RegExp(
+              r'(?:Phòng|Phong|P\.|PM|Room|Meet|Zoom)',
+              caseSensitive: false,
+            ),
+          )
           .first
           .trim();
     }
@@ -803,7 +824,8 @@ class PatternBasedTimetableTextParser implements ImageTimetableTextParser {
     }
 
     // Phải có ít nhất 1 thuộc tính thời khóa biểu (thứ, giờ, tiết, giảng viên, phòng, hoặc là môn có sẵn)
-    final hasAnyTimetableInfo = dayOfWeek != null ||
+    final hasAnyTimetableInfo =
+        dayOfWeek != null ||
         startTime != null ||
         endTime != null ||
         pStart != null ||
@@ -842,7 +864,8 @@ class PatternBasedTimetableTextParser implements ImageTimetableTextParser {
       final endMin = timeStringToMinutes(endTime)!;
       if (startMin >= endMin) {
         status = ImportItemStatus.errorInvalidTime;
-        errorMsg = 'Giờ bắt đầu phải trước giờ kết thúc ($startTime - $endTime)';
+        errorMsg =
+            'Giờ bắt đầu phải trước giờ kết thúc ($startTime - $endTime)';
       } else {
         overlapping = _findOverlapping(
           existingSchedules,
@@ -978,8 +1001,10 @@ class PatternBasedTimetableTextParser implements ImageTimetableTextParser {
       final prev = currentCluster.last;
       final curr = blocks[i];
       final gap = curr.top - prev.bottom;
-      final isNewCourseStart = RegExp(r'^(?:HP|Học\s*phần)[:\.\s]+', caseSensitive: false)
-          .hasMatch(curr.text.trim());
+      final isNewCourseStart = RegExp(
+        r'^(?:HP|Học\s*phần)[:\.\s]+',
+        caseSensitive: false,
+      ).hasMatch(curr.text.trim());
 
       if (isNewCourseStart || gap > 40) {
         clusters.add(currentCluster);
@@ -1007,8 +1032,12 @@ class PatternBasedTimetableTextParser implements ImageTimetableTextParser {
 
       // Chủ nhật: "chủ" + "nhật" hoặc "cn" hoặc "sun" / "sunday"
       if (t == 'cn' || t == 'sun' || t == 'sunday') return 7;
-      if (t == 'chủ' && i + 1 < tokens.length && tokens[i + 1] == 'nhật') return 7;
-      if (t == 'chu' && i + 1 < tokens.length && tokens[i + 1] == 'nhat') return 7;
+      if (t == 'chủ' && i + 1 < tokens.length && tokens[i + 1] == 'nhật') {
+        return 7;
+      }
+      if (t == 'chu' && i + 1 < tokens.length && tokens[i + 1] == 'nhat') {
+        return 7;
+      }
 
       // Thứ hai / Thứ 2 / T2 / Mon / Monday
       if (t == 't2' || t == 'mon' || t == 'monday') return 1;
@@ -1078,10 +1107,15 @@ class PatternBasedTimetableTextParser implements ImageTimetableTextParser {
 
   String _cleanSubjectName(String raw) {
     var s = raw.trim();
-    s = s.replaceAll(
-        RegExp(r'^(?:(?:HP|Học\s*phần|Tên\s*HP|Mã\s*HP|Môn\s*học|Môn)\s*[:\.\-]\s*|HP\s+)',
-            caseSensitive: false),
-        '').trim();
+    s = s
+        .replaceAll(
+          RegExp(
+            r'^(?:(?:HP|Học\s*phần|Tên\s*HP|Mã\s*HP|Môn\s*học|Môn)\s*[:\.\-]\s*|HP\s+)',
+            caseSensitive: false,
+          ),
+          '',
+        )
+        .trim();
     s = s.replaceAll(RegExp(r'^[A-Za-z0-9\._\-]{3,10}\s*[-–—:]\s*'), '').trim();
     s = s.replaceAll(RegExp(r'^[\[\(\{"\x27]+|[\]\)\}"\x27]+$'), '').trim();
     return s;
@@ -1101,7 +1135,10 @@ class PatternBasedTimetableTextParser implements ImageTimetableTextParser {
   void _detectIntraBatchConflicts(List<ImportedScheduleItem> items) {
     for (int i = 0; i < items.length; i++) {
       final a = items[i];
-      if (a.hasError || a.dayOfWeek == null || a.startTime == null || a.endTime == null) {
+      if (a.hasError ||
+          a.dayOfWeek == null ||
+          a.startTime == null ||
+          a.endTime == null) {
         continue;
       }
       final aStart = timeStringToMinutes(a.startTime);
@@ -1110,7 +1147,10 @@ class PatternBasedTimetableTextParser implements ImageTimetableTextParser {
 
       for (int j = i + 1; j < items.length; j++) {
         final b = items[j];
-        if (b.hasError || b.dayOfWeek == null || b.startTime == null || b.endTime == null) {
+        if (b.hasError ||
+            b.dayOfWeek == null ||
+            b.startTime == null ||
+            b.endTime == null) {
           continue;
         }
         if (a.dayOfWeek != b.dayOfWeek) continue;
@@ -1212,7 +1252,7 @@ class ImageTimetableCoordinator {
     TimetableImagePicker? imagePicker,
     ImageTextRecognizer? textRecognizer,
     ImageTimetableTextParser? textParser,
-  })  : imagePicker = imagePicker ?? DeviceTimetableImagePicker(),
-        textRecognizer = textRecognizer ?? GoogleMlKitTextRecognizer(),
-        textParser = textParser ?? PatternBasedTimetableTextParser();
+  }) : imagePicker = imagePicker ?? DeviceTimetableImagePicker(),
+       textRecognizer = textRecognizer ?? GoogleMlKitTextRecognizer(),
+       textParser = textParser ?? PatternBasedTimetableTextParser();
 }

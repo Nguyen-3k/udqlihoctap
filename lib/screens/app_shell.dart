@@ -30,10 +30,13 @@ import '../services/web_storage.dart';
 import '../widgets/active_alarm_banner.dart';
 import '../widgets/backup_dialogs.dart';
 import '../widgets/floating_mini_timer_bar.dart';
+import '../widgets/image_timetable_import_dialog.dart';
+import '../widgets/schedule_form_dialog.dart';
 import '../widgets/study_recovery_dialog.dart';
 import '../widgets/task_assessment_dialog.dart';
 import '../widgets/task_detail_sheet.dart';
 import '../widgets/task_form_dialog.dart';
+import '../widgets/timetable_import_dialog.dart';
 import 'overview_screen.dart';
 import 'plan_screen.dart';
 import 'profile_screen.dart';
@@ -56,6 +59,7 @@ class AppShell extends StatefulWidget {
   final StudyTimerEngine? timerEngine;
   final StudyNotificationCoordinator? notificationCoordinator;
   final ValueChanged<ThemeMode>? onThemeModeChanged;
+  final bool enableNotificationPrompt;
 
   const AppShell({
     super.key,
@@ -67,13 +71,14 @@ class AppShell extends StatefulWidget {
     this.timerEngine,
     this.notificationCoordinator,
     this.onThemeModeChanged,
+    this.enableNotificationPrompt = true,
   });
 
   @override
   State<AppShell> createState() => _AppShellState();
 }
 
-class _AppShellState extends State<AppShell> {
+class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
   int _selectedIndex = 0;
   bool _isLoading = true;
   String? _errorMessage;
@@ -129,6 +134,7 @@ class _AppShellState extends State<AppShell> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _taskRepository = widget.taskRepository ?? TaskRepository();
     _subjectRepository = widget.subjectRepository ?? SubjectRepository();
     _profileRepository =
@@ -213,6 +219,7 @@ class _AppShellState extends State<AppShell> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _notificationCoordinator.unbindTimerEngine();
     if (_ownsNotificationCoordinator) {
       _notificationCoordinator.dispose();
@@ -222,6 +229,25 @@ class _AppShellState extends State<AppShell> {
       _timerEngine.dispose();
     }
     super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      unawaited(_refreshPermissionsOnResume());
+    }
+  }
+
+  Future<void> _refreshPermissionsOnResume() async {
+    try {
+      final status = await _notificationCoordinator.refreshPermissions();
+      if (status.notificationsGranted) {
+        _hasDismissedNotificationPrompt = false;
+      }
+      if (mounted) {
+        setState(() {});
+      }
+    } catch (_) {}
   }
 
   void _handleAlarmStartStudyRequested(AlarmRecord alarm) {
@@ -306,28 +332,34 @@ class _AppShellState extends State<AppShell> {
         _isLoading = false;
       });
       widget.onThemeModeChanged?.call(loadedProfile.flutterThemeMode);
-      unawaited(
-        _notificationCoordinator
-            .applyProfile(loadedProfile, promptPermissionIfEnabling: false)
-            .then((_) async {
-              if (!_notificationCoordinator.isInitialized) {
-                await _notificationCoordinator.initialize(
-                  onNotificationTap: _handleNotificationTap,
-                );
-              }
-            }),
-      );
+      try {
+        await _notificationCoordinator.applyProfile(
+          loadedProfile,
+          promptPermissionIfEnabling: false,
+        );
+        if (!_notificationCoordinator.isInitialized) {
+          await _notificationCoordinator.initialize(
+            onNotificationTap: _handleNotificationTap,
+          );
+        }
+        await _notificationCoordinator.refreshPermissions();
+      } catch (e) {
+        debugPrint('Lỗi khởi tạo NotificationCoordinator: $e');
+      }
       if (_timerEngine.hasPendingRecovery) {
         WidgetsBinding.instance.addPostFrameCallback((_) {
           _maybeShowRecoveryDialog();
         });
       }
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        _checkInitialNotificationPermission();
+      });
     } catch (e, stackTrace) {
       if (!mounted) return;
       debugPrint('LỖI TRUY XUẤT CƠ SỞ DỮ LIỆU: $e\n$stackTrace');
 
-      // Chỉ trên Web (không có sqflite) mới dùng dữ liệu xem trước
-      if (kIsWeb) {
+      // Chỉ trên Web hoặc chế độ Web Preview (không có sqflite) mới dùng dữ liệu xem trước
+      if (kIsWeb || _taskRepository.isWebPreview) {
         final webProfile =
             WebStreakStorage.loadProfile() ?? const UserProfile();
         setState(() {
@@ -672,6 +704,32 @@ class _AppShellState extends State<AppShell> {
     }
   }
 
+  Future<void> _handleSaveExamPlanTasks({
+    required List<StudyTask> tasksToInsert,
+    List<String>? taskIdsToDelete,
+  }) async {
+    try {
+      if (taskIdsToDelete != null && taskIdsToDelete.isNotEmpty) {
+        for (final id in taskIdsToDelete) {
+          await _taskRepository.deleteTask(id);
+          unawaited(_notificationCoordinator.cancelTaskDeadline(id));
+        }
+      }
+      if (tasksToInsert.isNotEmpty) {
+        await _taskRepository.insertTasksBatch(tasksToInsert);
+        for (final t in tasksToInsert) {
+          unawaited(_notificationCoordinator.scheduleTaskDeadline(t));
+        }
+      }
+      await _loadData();
+    } catch (e) {
+      if (mounted) {
+        _showNotification('Lỗi khi lưu kế hoạch ôn thi: $e', isError: true);
+      }
+      rethrow;
+    }
+  }
+
   int _getVerifiedSecondsForTask(String taskId) {
     if (taskId.isEmpty) return 0;
     return _sessions
@@ -867,6 +925,9 @@ class _AppShellState extends State<AppShell> {
         initialTask: initialTask,
         subjects: _subjects,
         preselectedSubjectId: preselectedSubjectId,
+        existingSchedules: _schedules,
+        existingOccurrences: _occurrences,
+        existingTasks: _tasks,
         onSave: (savedTask) {
           if (initialTask == null) {
             _addTask(savedTask);
@@ -963,6 +1024,23 @@ class _AppShellState extends State<AppShell> {
     } catch (e) {
       if (!mounted) return;
       _showNotification('Lỗi khi thêm môn học: $e', isError: true);
+    }
+  }
+
+  Future<void> _handleImportSubjects(List<Subject> newSubjects) async {
+    if (newSubjects.isEmpty) return;
+    try {
+      await _subjectRepository.insertSubjectsBatch(newSubjects);
+      if (!mounted) return;
+      setState(() {
+        _subjects.addAll(newSubjects);
+      });
+      _showNotification(
+        'Đã thêm thành công ${newSubjects.length} môn học mới!',
+      );
+    } catch (e) {
+      if (!mounted) return;
+      _showNotification('Lỗi khi lưu danh sách môn học: $e', isError: true);
     }
   }
 
@@ -1116,6 +1194,25 @@ class _AppShellState extends State<AppShell> {
     }
   }
 
+  Future<void> _updateDailyMotivation(bool enabled) async {
+    try {
+      final updated = await _profileRepository.updateDailyMotivationEnabled(
+        enabled,
+      );
+      await _notificationCoordinator.applyProfile(
+        updated,
+        promptPermissionIfEnabling: false,
+      );
+      if (!mounted) return;
+      setState(() {
+        _userProfile = updated;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      _showNotification('Lỗi khi lưu cài đặt động viên: $e', isError: true);
+    }
+  }
+
   Future<void> _updateNotificationPrefs({
     String? alarmSoundId,
     String? breakSoundId,
@@ -1125,6 +1222,7 @@ class _AppShellState extends State<AppShell> {
     bool? notifySessionStart,
     bool? notifyBreakStart,
     bool? notifyBreakEnd,
+    bool? notifyDailyMotivation,
   }) async {
     try {
       final updated = await _profileRepository.updateStudyPreferences(
@@ -1136,6 +1234,7 @@ class _AppShellState extends State<AppShell> {
         notifySessionStart: notifySessionStart,
         notifyBreakStart: notifyBreakStart,
         notifyBreakEnd: notifyBreakEnd,
+        notifyDailyMotivation: notifyDailyMotivation,
       );
       await _notificationCoordinator.applyProfile(
         updated,
@@ -1279,6 +1378,322 @@ class _AppShellState extends State<AppShell> {
     );
   }
 
+  // --- THAO TÁC LỊCH HỌC & CÔNG VIỆC TRÊN LỊCH CÁ NHÂN (PHASE 7A.2) ---
+
+  void _openAddScheduleDialog() {
+    showDialog(
+      context: context,
+      builder: (ctx) => ScheduleFormDialog(
+        subjects: _subjects,
+        existingSchedules: _schedules,
+        onSave: (newSchedule) => _addSchedule(newSchedule),
+      ),
+    );
+  }
+
+  void _openImportScheduleDialog() {
+    showDialog(
+      context: context,
+      builder: (ctx) => TimetableImportDialog(
+        subjects: _subjects,
+        existingSchedules: _schedules,
+        onImport: ({required schedules, required newSubjects}) async {
+          await _handleImportSchedules(
+            schedules: schedules,
+            newSubjects: newSubjects,
+          );
+        },
+      ),
+    );
+  }
+
+  void _openImageImportScheduleDialog() {
+    showDialog(
+      context: context,
+      builder: (ctx) => ImageTimetableImportDialog(
+        subjects: _subjects,
+        existingSchedules: _schedules,
+        onImportOccurrences: _handleImportOccurrences,
+        onImport: ({required schedules, required newSubjects}) async {
+          await _handleImportSchedules(
+            schedules: schedules,
+            newSubjects: newSubjects,
+          );
+        },
+      ),
+    );
+  }
+
+  static bool _hasPromptedNotification = false;
+  static bool _hasDismissedNotificationPrompt = false;
+
+  void _checkInitialNotificationPermission() {
+    if (!widget.enableNotificationPrompt) return;
+    if (kIsWeb || _taskRepository.isWebPreview) return;
+    if (_hasPromptedNotification || _hasDismissedNotificationPrompt) return;
+
+    final perm = _notificationCoordinator.permissionStatus;
+    if (perm.notificationsGranted) return;
+
+    _hasPromptedNotification = true;
+
+    showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: ctx.surfaceColor,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+        icon: const Icon(
+          Icons.notifications_active_outlined,
+          color: AppColors.primary,
+          size: 36,
+        ),
+        title: Text(
+          'Bật thông báo học tập',
+          style: TextStyle(
+            fontSize: 17,
+            fontWeight: FontWeight.bold,
+            color: ctx.textPrimaryColor,
+          ),
+        ),
+        content: Text(
+          'ExamPilot cần quyền gửi thông báo để nhắc nhở trước giờ học theo thời khóa biểu và thông báo trước khi đến hạn chót công việc.',
+          style: TextStyle(
+            fontSize: 13.5,
+            color: ctx.textSecondaryColor,
+            height: 1.4,
+          ),
+        ),
+        actions: [
+          TextButton(
+            key: const ValueKey('notification_prompt_dismiss_button'),
+            onPressed: () {
+              _hasDismissedNotificationPrompt = true;
+              Navigator.of(ctx).pop();
+            },
+            child: const Text('Để sau'),
+          ),
+          FilledButton(
+            key: const ValueKey('notification_prompt_grant_button'),
+            onPressed: () async {
+              Navigator.of(ctx).pop();
+              final granted = await _notificationCoordinator
+                  .requestNotificationPermission();
+              if (!granted) {
+                _hasDismissedNotificationPrompt = true;
+              }
+            },
+            child: const Text('Bật thông báo'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  void _openPlanActionMenu() {
+    showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: context.surfaceColor,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (ctx) {
+        return SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 16, horizontal: 8),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 16,
+                    vertical: 4,
+                  ),
+                  child: Text(
+                    'Thao tác lịch & công việc',
+                    style: TextStyle(
+                      fontSize: 16,
+                      fontWeight: FontWeight.bold,
+                      color: ctx.textPrimaryColor,
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 8),
+                ListTile(
+                  leading: Container(
+                    padding: const EdgeInsets.all(8),
+                    decoration: BoxDecoration(
+                      color: ctx.primaryContainerColor,
+                      shape: BoxShape.circle,
+                    ),
+                    child: const Icon(
+                      Icons.add_task_rounded,
+                      color: AppColors.primary,
+                      size: 20,
+                    ),
+                  ),
+                  title: const Text(
+                    'Thêm công việc mới',
+                    style: TextStyle(fontWeight: FontWeight.w600),
+                  ),
+                  subtitle: const Text(
+                    'Tạo bài tập, nhiệm vụ học tập có hạn chót hoặc khung giờ cụ thể',
+                  ),
+                  onTap: () {
+                    Navigator.of(ctx).pop();
+                    _openTaskForm();
+                  },
+                ),
+                ListTile(
+                  leading: Container(
+                    padding: const EdgeInsets.all(8),
+                    decoration: BoxDecoration(
+                      color: ctx.primaryContainerColor,
+                      shape: BoxShape.circle,
+                    ),
+                    child: const Icon(
+                      Icons.calendar_today_rounded,
+                      color: AppColors.primary,
+                      size: 20,
+                    ),
+                  ),
+                  title: const Text(
+                    'Thêm lịch học tuần',
+                    style: TextStyle(fontWeight: FontWeight.w600),
+                  ),
+                  subtitle: const Text(
+                    'Lập thời khóa biểu cố định lặp lại hàng tuần',
+                  ),
+                  onTap: () {
+                    Navigator.of(ctx).pop();
+                    _openAddScheduleDialog();
+                  },
+                ),
+                const Divider(indent: 16, endIndent: 16),
+                ListTile(
+                  leading: Container(
+                    padding: const EdgeInsets.all(8),
+                    decoration: BoxDecoration(
+                      color: Colors.blue.withValues(alpha: 0.15),
+                      shape: BoxShape.circle,
+                    ),
+                    child: const Icon(
+                      Icons.document_scanner_rounded,
+                      color: AppColors.primaryHover,
+                      size: 20,
+                    ),
+                  ),
+                  title: const Text(
+                    'Nhập thời khóa biểu từ ảnh (Gemini AI)',
+                    style: TextStyle(fontWeight: FontWeight.w600),
+                  ),
+                  subtitle: const Text(
+                    'Quét và nhận diện tự động từ ảnh chụp hoặc ảnh màn hình',
+                  ),
+                  onTap: () {
+                    Navigator.of(ctx).pop();
+                    _openImageImportScheduleDialog();
+                  },
+                ),
+                ListTile(
+                  leading: Container(
+                    padding: const EdgeInsets.all(8),
+                    decoration: BoxDecoration(
+                      color: Colors.teal.withValues(alpha: 0.15),
+                      shape: BoxShape.circle,
+                    ),
+                    child: const Icon(
+                      Icons.upload_file_rounded,
+                      color: Colors.teal,
+                      size: 20,
+                    ),
+                  ),
+                  title: const Text(
+                    'Nhập thời khóa biểu từ Excel/CSV',
+                    style: TextStyle(fontWeight: FontWeight.w600),
+                  ),
+                  subtitle: const Text(
+                    'Nạp file bảng tính danh sách môn học và lịch học',
+                  ),
+                  onTap: () {
+                    Navigator.of(ctx).pop();
+                    _openImportScheduleDialog();
+                  },
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  String _getAppBarTitle(int index) {
+    switch (index) {
+      case 0:
+        return 'ExamPilot';
+      case 1:
+        return 'Lịch cá nhân';
+      case 2:
+        return 'Môn học';
+      case 3:
+        return 'Thống kê';
+      case 4:
+        return 'Cá nhân';
+      default:
+        return 'ExamPilot';
+    }
+  }
+
+  // --- ĐẶT LẠI DỮ LIỆU CÓ CHỌN LỌC (PHASE 7A.2) ---
+
+  Future<void> _handleResetSelectedData({
+    bool resetSubjects = false,
+    bool resetTasks = false,
+    bool resetSchedules = false,
+    bool resetSessions = false,
+    bool resetActivities = false,
+  }) async {
+    try {
+      if (resetSessions) {
+        await _timerEngine.resetStateForDataClear();
+      }
+      if (!_taskRepository.isWebPreview) {
+        await DatabaseHelper.instance.resetSelectedData(
+          resetSubjects: resetSubjects,
+          resetTasks: resetTasks,
+          resetSchedules: resetSchedules,
+          resetSessions: resetSessions,
+          resetActivities: resetActivities,
+        );
+      } else {
+        if (resetTasks) {
+          await _taskRepository.clearAllTasks();
+        }
+        if (resetSessions) {
+          await _sessionRepository.clearAllSessions();
+        }
+        if (resetSubjects) {
+          await _subjectRepository.clearAllSubjects();
+        }
+        if (resetSchedules) {
+          WebScheduleStorage.clearSchedules();
+          WebOccurrenceStorage.clearOccurrences();
+        }
+        if (resetActivities) {
+          WebStreakStorage.clearStudyActivitiesAndDates();
+        }
+      }
+      await _loadData();
+      await _notificationCoordinator.syncAfterRestoreOrReset(_userProfile);
+      if (!mounted) return;
+      _showNotification('Đã đặt lại các nhóm dữ liệu đã chọn thành công');
+    } catch (e) {
+      if (!mounted) return;
+      _showNotification('Lỗi khi đặt lại dữ liệu: $e', isError: true);
+    }
+  }
+
   // --- CÔNG CỤ DỌN DẸP / KHÔI PHỤC DỮ LIỆU ---
 
   Future<void> _resetSampleData() async {
@@ -1300,71 +1715,35 @@ class _AppShellState extends State<AppShell> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: const Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(Icons.school_rounded, color: AppColors.primary, size: 24),
-            SizedBox(width: 8),
-            Flexible(
-              child: Text(
-                'ExamPilot',
+        title: _selectedIndex == 0
+            ? const Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(
+                    Icons.school_rounded,
+                    color: AppColors.primary,
+                    size: 24,
+                  ),
+                  SizedBox(width: 8),
+                  Text(
+                    'ExamPilot',
+                    style: TextStyle(
+                      color: AppColors.primary,
+                      fontWeight: FontWeight.bold,
+                      fontSize: 19,
+                    ),
+                  ),
+                ],
+              )
+            : Text(
+                _getAppBarTitle(_selectedIndex),
                 style: TextStyle(
-                  color: AppColors.primary,
+                  color: context.textPrimaryColor,
                   fontWeight: FontWeight.bold,
-                  fontSize: 19,
+                  fontSize: 18,
                 ),
-                overflow: TextOverflow.ellipsis,
               ),
-            ),
-          ],
-        ),
-        actions: [
-          IconButton(
-            onPressed: () {
-              _showNotification(
-                kIsWeb
-                    ? 'Chế độ Web Preview: Dữ liệu mẫu chỉ phục vụ xem trước giao diện và không làm thay đổi dữ liệu SQLite trên Android.'
-                    : 'Dữ liệu hiện đang được đồng bộ và lưu trữ cục bộ bằng SQLite.',
-                duration: const Duration(seconds: 2),
-              );
-            },
-            icon: Icon(
-              kIsWeb ? Icons.cloud_done_outlined : Icons.storage_rounded,
-              color: AppColors.primary,
-            ),
-            tooltip: kIsWeb ? 'Chế độ Web Preview' : 'Trạng thái CSDL',
-          ),
-          IconButton(
-            onPressed: () {
-              unawaited(_notificationCoordinator.audioGateway.stopPreview());
-              setState(() => _selectedIndex = 4);
-              final perm = _notificationCoordinator.permissionStatus;
-              if (!_userProfile.reminderEnabled) {
-                _showNotification(
-                  'Thông báo đang tắt. Bạn có thể bật trong mục Cá nhân.',
-                );
-              } else if (!perm.notificationsGranted) {
-                _showNotification(
-                  'Cần cấp quyền thông báo hệ thống để nhận nhắc học.',
-                );
-              } else {
-                _showNotification(
-                  'Hệ thống thông báo phiên học & nghỉ giữa giờ đang sẵn sàng.',
-                );
-              }
-            },
-            icon: Icon(
-              _userProfile.reminderEnabled &&
-                      _notificationCoordinator
-                          .permissionStatus
-                          .notificationsGranted
-                  ? Icons.notifications_active_outlined
-                  : Icons.notifications_none_rounded,
-            ),
-            tooltip: 'Cài đặt thông báo',
-          ),
-          const SizedBox(width: 4),
-        ],
+        actions: const [],
       ),
       body: Column(
         children: [
@@ -1408,16 +1787,22 @@ class _AppShellState extends State<AppShell> {
       ),
       floatingActionButton:
           (!_isLoading && (_selectedIndex == 0 || _selectedIndex == 1))
-          ? FloatingActionButton.extended(
-              onPressed: () => _openTaskForm(),
+          ? FloatingActionButton(
+              key: const ValueKey('app_shell_fab'),
+              onPressed: () {
+                if (_selectedIndex == 1) {
+                  _openPlanActionMenu();
+                } else {
+                  _openTaskForm();
+                }
+              },
               backgroundColor: AppColors.primary,
               foregroundColor: Colors.white,
               elevation: 2,
-              icon: const Icon(Icons.add, size: 20),
-              label: const Text(
-                'Thêm việc',
-                style: TextStyle(fontWeight: FontWeight.w600),
-              ),
+              tooltip: _selectedIndex == 1
+                  ? 'Thao tác lịch & công việc'
+                  : 'Thêm công việc',
+              child: const Icon(Icons.add, size: 24),
             )
           : null,
       bottomNavigationBar: Column(
@@ -1453,7 +1838,7 @@ class _AppShellState extends State<AppShell> {
                 NavigationDestination(
                   icon: Icon(Icons.calendar_month_outlined),
                   selectedIcon: Icon(Icons.calendar_month_rounded),
-                  label: 'Kế hoạch',
+                  label: 'Lịch',
                 ),
                 NavigationDestination(
                   icon: Icon(Icons.menu_book_outlined),
@@ -1584,6 +1969,7 @@ class _AppShellState extends State<AppShell> {
         onReschedule: _handleRescheduleTask,
       ),
       PlanScreen(
+        initialTab: PlanTab.calendar,
         tasks: _tasks,
         subjects: _subjects,
         sessions: _sessions,
@@ -1602,6 +1988,7 @@ class _AppShellState extends State<AppShell> {
         onToggleScheduleActive: _toggleScheduleActive,
         onImportSchedules: _handleImportSchedules,
         onImportOccurrences: _handleImportOccurrences,
+        onSaveExamPlanTasks: _handleSaveExamPlanTasks,
       ),
       SubjectsScreen(
         subjects: _subjects,
@@ -1620,6 +2007,7 @@ class _AppShellState extends State<AppShell> {
             _openStudyTimer(initialSubject: subject),
         onStartStudyTask: _handleStartStudyWithTask,
         onRescheduleTask: _handleRescheduleTask,
+        onImportSubjects: _handleImportSubjects,
       ),
       StatisticsScreen(
         tasks: _tasks,
@@ -1638,6 +2026,7 @@ class _AppShellState extends State<AppShell> {
           onUpdateGoals: _updateGoals,
           onUpdateThemeMode: _updateThemeMode,
           onUpdateReminderEnabled: _updateReminderEnabled,
+          onUpdateDailyMotivation: _updateDailyMotivation,
           onUpdateNotificationPrefs: _updateNotificationPrefs,
           permissionStatus: _notificationCoordinator.permissionStatus,
           onRequestNotificationPermission: () async {
@@ -1651,11 +2040,13 @@ class _AppShellState extends State<AppShell> {
           },
           audioGateway: _notificationCoordinator.audioGateway,
           hasValidScheduleSource: false,
-          onScheduleTestAlarm: () => _notificationCoordinator.scheduleTestAlarm(),
+          onScheduleTestAlarm: () =>
+              _notificationCoordinator.scheduleTestAlarm(),
           onResetStudyData: _resetStudyData,
           onResetProfile: _resetProfile,
           onResetSampleData: _resetSampleData,
           onResetAllData: _resetAllData,
+          onResetSelectedData: _handleResetSelectedData,
         ),
       ),
     ];

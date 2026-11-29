@@ -382,7 +382,11 @@ void main() {
         expect(find.text('Thiết lập hồ sơ ngay'), findsOneWidget);
         expect(find.text('Mục tiêu học tập tuần này'), findsOneWidget);
         expect(find.text('Cài đặt ứng dụng'), findsOneWidget);
-        expect(find.text('Bật thông báo'), findsOneWidget);
+        expect(
+          find.text('Tùy chỉnh loại thông báo & Âm thanh'),
+          findsOneWidget,
+        );
+        expect(find.text('Bảo mật và mã PIN'), findsOneWidget);
 
         // Bấm nút thiết lập hồ sơ ngay
         await tester.tap(
@@ -856,43 +860,43 @@ void main() {
       },
     );
 
-    testWidgets('G8.5-8: Tùy chọn nhắc nhở lưu thành công khi bật/tắt switch', (
-      tester,
-    ) async {
-      tester.view.physicalSize = const Size(800, 2200);
-      tester.view.devicePixelRatio = 1.0;
-      addTearDown(tester.view.resetPhysicalSize);
+    testWidgets(
+      'G8.5-8: Tùy chọn thông báo và bảo mật hiển thị trên màn hình Profile',
+      (tester) async {
+        tester.view.physicalSize = const Size(800, 2200);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.resetPhysicalSize);
 
-      bool? reminderValue;
-
-      await tester.pumpWidget(
-        MaterialApp(
-          home: Scaffold(
-            body: ProfileScreen(
-              profile: const UserProfile(reminderEnabled: false),
-              activities: const [],
-              onUpdateProfile: (_) {},
-              onUpdateGoals: (h, t) {},
-              onUpdateThemeMode: (_) {},
-              onUpdateReminderEnabled: (val) => reminderValue = val,
-              onResetStudyData: () async {},
-              onResetProfile: () async {},
-              onResetSampleData: () async {},
-              onResetAllData: () async {},
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: ProfileScreen(
+                profile: const UserProfile(reminderEnabled: false),
+                activities: const [],
+                onUpdateProfile: (_) {},
+                onUpdateGoals: (h, t) {},
+                onUpdateThemeMode: (_) {},
+                onUpdateReminderEnabled: (_) {},
+                onResetStudyData: () async {},
+                onResetProfile: () async {},
+                onResetSampleData: () async {},
+                onResetAllData: () async {},
+              ),
             ),
           ),
-        ),
-      );
-      await tester.pumpAndSettle();
+        );
+        await tester.pumpAndSettle();
 
-      await tester.tap(find.byKey(const ValueKey('reminder_switch')));
-      await tester.pumpAndSettle();
-
-      expect(reminderValue, isTrue);
-    });
+        expect(
+          find.text('Tùy chỉnh loại thông báo & Âm thanh'),
+          findsOneWidget,
+        );
+        expect(find.text('Bảo mật và mã PIN'), findsOneWidget);
+      },
+    );
 
     testWidgets(
-      'G8.5-9: Thông báo & Báo thức hiển thị đúng trạng thái thực tế và giới hạn nguồn lịch',
+      'G8.5-9: Tùy chỉnh loại thông báo & Âm thanh mở rộng cấu hình chi tiết',
       (tester) async {
         tester.view.physicalSize = const Size(800, 2200);
         tester.view.devicePixelRatio = 1.0;
@@ -918,8 +922,15 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        expect(find.text('Bật thông báo'), findsOneWidget);
-        expect(find.textContaining('ScheduledSession'), findsOneWidget);
+        expect(
+          find.text('Tùy chỉnh loại thông báo & Âm thanh'),
+          findsOneWidget,
+        );
+        await tester.tap(find.text('Tùy chỉnh loại thông báo & Âm thanh'));
+        await tester.pumpAndSettle();
+
+        expect(find.text('Nhắc trước giờ học'), findsOneWidget);
+        expect(find.text('Thời gian nhắc trước giờ học'), findsOneWidget);
       },
     );
 
@@ -1054,37 +1065,16 @@ void main() {
     );
 
     testWidgets(
-      'G8.5-13: Khôi phục dữ liệu mẫu ẩn khi showDebugOptions = false và hiện khi showDebugOptions = true',
+      'G8.5-13: Khôi phục dữ liệu mẫu đã bị loại bỏ; Đặt lại theo nhóm dữ liệu hoạt động chính xác',
       (tester) async {
         tester.view.physicalSize = const Size(800, 2200);
         tester.view.devicePixelRatio = 1.0;
         addTearDown(tester.view.resetPhysicalSize);
 
-        // 1. Chế độ sinh viên bình thường (showDebugOptions: false)
-        await tester.pumpWidget(
-          MaterialApp(
-            home: Scaffold(
-              body: ProfileScreen(
-                profile: const UserProfile(),
-                activities: const [],
-                showDebugOptions: false,
-                onUpdateProfile: (_) {},
-                onUpdateGoals: (h, t) {},
-                onUpdateThemeMode: (_) {},
-                onUpdateReminderEnabled: (_) {},
-                onResetStudyData: () async {},
-                onResetProfile: () async {},
-                onResetSampleData: () async {},
-                onResetAllData: () async {},
-              ),
-            ),
-          ),
-        );
-        await tester.pumpAndSettle();
+        bool resetSelectedCalled = false;
+        bool capturedSubjects = false;
+        bool capturedTasks = false;
 
-        expect(find.textContaining('Khôi phục dữ liệu mẫu'), findsNothing);
-
-        // 2. Chế độ debug/testing (showDebugOptions: true)
         await tester.pumpWidget(
           MaterialApp(
             home: Scaffold(
@@ -1098,15 +1088,70 @@ void main() {
                 onUpdateReminderEnabled: (_) {},
                 onResetStudyData: () async {},
                 onResetProfile: () async {},
-                onResetSampleData: () async {},
                 onResetAllData: () async {},
+                onResetSelectedData:
+                    ({
+                      bool resetSubjects = false,
+                      bool resetTasks = false,
+                      bool resetSchedules = false,
+                      bool resetSessions = false,
+                      bool resetActivities = false,
+                    }) async {
+                      resetSelectedCalled = true;
+                      capturedSubjects = resetSubjects;
+                      capturedTasks = resetTasks;
+                    },
               ),
             ),
           ),
         );
         await tester.pumpAndSettle();
 
-        expect(find.textContaining('Khôi phục dữ liệu mẫu'), findsOneWidget);
+        // Nút khôi phục dữ liệu mẫu cũ hoàn toàn không còn xuất hiện
+        expect(find.textContaining('Khôi phục dữ liệu mẫu'), findsNothing);
+
+        // Xuất hiện tùy chọn "Đặt lại theo nhóm dữ liệu"
+        expect(find.text('Đặt lại theo nhóm dữ liệu'), findsOneWidget);
+
+        // Mở hộp thoại chọn nhóm dữ liệu
+        await tester.tap(find.text('Đặt lại theo nhóm dữ liệu'));
+        await tester.pumpAndSettle();
+
+        // Kiểm tra danh sách 5 nhóm dữ liệu
+        expect(find.text('Danh mục môn học'), findsOneWidget);
+        expect(find.text('Công việc học tập & hạn chót'), findsOneWidget);
+        expect(
+          find.text('Thời khóa biểu & Lịch học theo ngày'),
+          findsOneWidget,
+        );
+        expect(find.text('Lịch sử phiên học (Study Timer)'), findsOneWidget);
+        expect(find.text('Nhật ký hoạt động & Chuỗi Streak'), findsOneWidget);
+
+        // Chọn Danh mục môn học và Công việc học tập
+        await tester.tap(find.text('Danh mục môn học'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Công việc học tập & hạn chót'));
+        await tester.pumpAndSettle();
+
+        // Bấm Tiếp tục
+        await tester.tap(find.text('Tiếp tục'));
+        await tester.pumpAndSettle();
+
+        // Hộp thoại xác nhận hiển thị danh sách các mục bị xóa
+        expect(find.text('Xác nhận xóa dữ liệu đã chọn?'), findsOneWidget);
+        expect(find.textContaining('Danh mục môn học'), findsWidgets);
+        expect(
+          find.textContaining('Công việc học tập & hạn chót'),
+          findsWidgets,
+        );
+
+        // Xác nhận xóa
+        await tester.tap(find.widgetWithText(FilledButton, 'Xác nhận xóa'));
+        await tester.pumpAndSettle();
+
+        expect(resetSelectedCalled, isTrue);
+        expect(capturedSubjects, isTrue);
+        expect(capturedTasks, isTrue);
       },
     );
 

@@ -149,7 +149,10 @@ class TaskRepository {
       final msg = e.toString();
       if (msg.contains('actual_minutes') ||
           msg.contains('reminder_enabled') ||
-          msg.contains('reminder_minutes')) {
+          msg.contains('reminder_minutes') ||
+          msg.contains('scheduled_date') ||
+          msg.contains('start_time') ||
+          msg.contains('end_time')) {
         try {
           final db = await _dbHelper!.database;
           final fallbackMap = Map<String, dynamic>.from(task.toMap());
@@ -162,6 +165,15 @@ class TaskRepository {
           if (msg.contains('reminder_minutes')) {
             fallbackMap.remove(DatabaseHelper.columnTaskReminderMinutes);
           }
+          if (msg.contains('scheduled_date')) {
+            fallbackMap.remove(DatabaseHelper.columnTaskScheduledDate);
+          }
+          if (msg.contains('start_time')) {
+            fallbackMap.remove(DatabaseHelper.columnTaskStartTime);
+          }
+          if (msg.contains('end_time')) {
+            fallbackMap.remove(DatabaseHelper.columnTaskEndTime);
+          }
           await db.insert(
             DatabaseHelper.tableTasks,
             fallbackMap,
@@ -171,6 +183,39 @@ class TaskRepository {
         } catch (_) {}
       }
       throw Exception('Không thể thêm công việc vào cơ sở dữ liệu: $e');
+    }
+  }
+
+  /// Thêm hàng loạt công việc bằng Transaction (Batch Insert - Phase 7C).
+  Future<void> insertTasksBatch(List<StudyTask> tasks) async {
+    if (tasks.isEmpty) return;
+
+    if (isWebPreview) {
+      for (final t in tasks) {
+        _webTasks.removeWhere((existing) => existing.id == t.id);
+        _webTasks.insert(0, t);
+      }
+      return;
+    }
+
+    try {
+      final db = await _dbHelper!.database;
+      await db.transaction((txn) async {
+        final batch = txn.batch();
+        for (final task in tasks) {
+          batch.insert(
+            DatabaseHelper.tableTasks,
+            task.toMap(),
+            conflictAlgorithm: ConflictAlgorithm.replace,
+          );
+        }
+        await batch.commit(noResult: true);
+      });
+    } catch (e) {
+      // Fallback thêm tuần tự nếu SQLite batch gặp lỗi tương thích
+      for (final task in tasks) {
+        await insertTask(task);
+      }
     }
   }
 
@@ -203,7 +248,10 @@ class TaskRepository {
       final msg = e.toString();
       if (msg.contains('actual_minutes') ||
           msg.contains('reminder_enabled') ||
-          msg.contains('reminder_minutes')) {
+          msg.contains('reminder_minutes') ||
+          msg.contains('scheduled_date') ||
+          msg.contains('start_time') ||
+          msg.contains('end_time')) {
         try {
           final db = await _dbHelper!.database;
           final fallbackMap = Map<String, dynamic>.from(task.toMap());
@@ -215,6 +263,15 @@ class TaskRepository {
           }
           if (msg.contains('reminder_minutes')) {
             fallbackMap.remove(DatabaseHelper.columnTaskReminderMinutes);
+          }
+          if (msg.contains('scheduled_date')) {
+            fallbackMap.remove(DatabaseHelper.columnTaskScheduledDate);
+          }
+          if (msg.contains('start_time')) {
+            fallbackMap.remove(DatabaseHelper.columnTaskStartTime);
+          }
+          if (msg.contains('end_time')) {
+            fallbackMap.remove(DatabaseHelper.columnTaskEndTime);
           }
           final count = await db.update(
             DatabaseHelper.tableTasks,
@@ -751,10 +808,16 @@ class TaskRepository {
             final msg = e.toString();
             if (msg.contains('actual_minutes') ||
                 msg.contains('reminder_enabled') ||
-                msg.contains('reminder_minutes')) {
+                msg.contains('reminder_minutes') ||
+                msg.contains('scheduled_date') ||
+                msg.contains('start_time') ||
+                msg.contains('end_time')) {
               taskMap.remove(DatabaseHelper.columnActualMinutes);
               taskMap.remove(DatabaseHelper.columnTaskReminderEnabled);
               taskMap.remove(DatabaseHelper.columnTaskReminderMinutes);
+              taskMap.remove(DatabaseHelper.columnTaskScheduledDate);
+              taskMap.remove(DatabaseHelper.columnTaskStartTime);
+              taskMap.remove(DatabaseHelper.columnTaskEndTime);
               await txn.insert(
                 DatabaseHelper.tableTasks,
                 taskMap,

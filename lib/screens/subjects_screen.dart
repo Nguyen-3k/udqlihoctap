@@ -3,6 +3,7 @@ import '../models/study_session.dart';
 import '../models/study_task.dart';
 import '../models/subject.dart';
 import '../theme/app_colors.dart';
+import '../widgets/image_subject_import_dialog.dart';
 import 'subject_detail_screen.dart';
 
 /// Màn hình Danh sách Môn học (SubjectsScreen).
@@ -24,6 +25,7 @@ class SubjectsScreen extends StatelessWidget {
   final List<StudySession>? sessions;
   final ValueChanged<StudyTask>? onStartStudyTask;
   final ValueChanged<StudyTask>? onRescheduleTask;
+  final Future<void> Function(List<Subject> newSubjects)? onImportSubjects;
 
   const SubjectsScreen({
     super.key,
@@ -41,6 +43,7 @@ class SubjectsScreen extends StatelessWidget {
     this.onStartTimerForSubject,
     this.onStartStudyTask,
     this.onRescheduleTask,
+    this.onImportSubjects,
   });
 
   // Danh mục màu đại diện gợi ý
@@ -474,53 +477,124 @@ class SubjectsScreen extends StatelessWidget {
     );
   }
 
+  void _openImageSubjectImportDialog(BuildContext context) {
+    showDialog(
+      context: context,
+      builder: (ctx) => ImageSubjectImportDialog(
+        existingSubjects: subjects,
+        onImportSubjects: (newSubjects) async {
+          if (onImportSubjects != null) {
+            await onImportSubjects!(newSubjects);
+          } else {
+            for (final s in newSubjects) {
+              onAddSubject(s);
+            }
+          }
+        },
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return ListView(
       padding: const EdgeInsets.only(left: 16, top: 16, right: 16, bottom: 24),
       children: [
-        Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: [
-            Expanded(
-              child: Column(
+        LayoutBuilder(
+          builder: (context, constraints) {
+            final isNarrow = constraints.maxWidth < 420;
+            if (isNarrow) {
+              return Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(
-                    'Môn học của tôi',
-                    style: TextStyle(
-                      fontSize: 22,
-                      fontWeight: FontWeight.bold,
-                      color: context.textPrimaryColor,
-                    ),
-                  ),
-                  const SizedBox(height: 4),
                   Text(
                     'Quản lý ${subjects.length} môn học & tiến độ bài học',
                     style: TextStyle(
                       color: context.textSecondaryColor,
                       fontSize: 13,
+                      fontWeight: FontWeight.w500,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: OutlinedButton.icon(
+                          key: const ValueKey('import_image_subjects_button'),
+                          onPressed: () => _openImageSubjectImportDialog(context),
+                          style: OutlinedButton.styleFrom(
+                            padding: const EdgeInsets.symmetric(vertical: 6),
+                            visualDensity: VisualDensity.compact,
+                          ),
+                          icon: const Icon(Icons.document_scanner_rounded, size: 16),
+                          label: const Text('Nhập từ ảnh'),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: FilledButton.icon(
+                          key: const ValueKey('add_subject_button'),
+                          onPressed: () => _showSubjectFormDialog(context),
+                          style: FilledButton.styleFrom(
+                            padding: const EdgeInsets.symmetric(vertical: 6),
+                            visualDensity: VisualDensity.compact,
+                          ),
+                          icon: const Icon(Icons.add, size: 18),
+                          label: const Text('Thêm môn'),
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              );
+            }
+            return Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              crossAxisAlignment: CrossAxisAlignment.center,
+              children: [
+                Expanded(
+                  child: Text(
+                    'Quản lý ${subjects.length} môn học & tiến độ bài học',
+                    style: TextStyle(
+                      color: context.textSecondaryColor,
+                      fontSize: 13,
+                      fontWeight: FontWeight.w500,
                     ),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                   ),
-                ],
-              ),
-            ),
-            const SizedBox(width: 8),
-            FilledButton.icon(
-              onPressed: () => _showSubjectFormDialog(context),
-              style: FilledButton.styleFrom(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 12,
-                  vertical: 8,
                 ),
-                visualDensity: VisualDensity.compact,
-              ),
-              icon: const Icon(Icons.add, size: 18),
-              label: const Text('Thêm môn'),
-            ),
-          ],
+                const SizedBox(width: 8),
+                OutlinedButton.icon(
+                  key: const ValueKey('import_image_subjects_button'),
+                  onPressed: () => _openImageSubjectImportDialog(context),
+                  style: OutlinedButton.styleFrom(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 8,
+                    ),
+                    visualDensity: VisualDensity.compact,
+                  ),
+                  icon: const Icon(Icons.document_scanner_rounded, size: 16),
+                  label: const Text('Nhập từ ảnh'),
+                ),
+                const SizedBox(width: 8),
+                FilledButton.icon(
+                  key: const ValueKey('add_subject_button'),
+                  onPressed: () => _showSubjectFormDialog(context),
+                  style: FilledButton.styleFrom(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 8,
+                    ),
+                    visualDensity: VisualDensity.compact,
+                  ),
+                  icon: const Icon(Icons.add, size: 18),
+                  label: const Text('Thêm môn'),
+                ),
+              ],
+            );
+          },
         ),
         const SizedBox(height: 16),
 
@@ -567,10 +641,24 @@ class SubjectsScreen extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(height: 18),
-                FilledButton.icon(
-                  onPressed: () => _showSubjectFormDialog(context),
-                  icon: const Icon(Icons.add, size: 18),
-                  label: const Text('Tạo môn học đầu tiên'),
+                Wrap(
+                  spacing: 10,
+                  runSpacing: 8,
+                  alignment: WrapAlignment.center,
+                  children: [
+                    FilledButton.icon(
+                      key: const ValueKey('empty_create_first_subject_button'),
+                      onPressed: () => _showSubjectFormDialog(context),
+                      icon: const Icon(Icons.add, size: 18),
+                      label: const Text('Tạo môn học đầu tiên'),
+                    ),
+                    OutlinedButton.icon(
+                      key: const ValueKey('empty_import_subjects_from_image_button'),
+                      onPressed: () => _openImageSubjectImportDialog(context),
+                      icon: const Icon(Icons.document_scanner_rounded, size: 18),
+                      label: const Text('Nhập từ ảnh (Gemini AI)'),
+                    ),
+                  ],
                 ),
               ],
             ),

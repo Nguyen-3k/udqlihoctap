@@ -18,8 +18,10 @@ class ResolvedScheduleItem {
   final String location;
   final String teacher;
   final String notes;
-  final bool isOccurrence; // True nếu là lịch riêng theo ngày hoặc lịch điều chỉnh
-  final bool isOverride; // True nếu là lịch điều chỉnh thay thế một lịch cố định
+  final bool
+  isOccurrence; // True nếu là lịch riêng theo ngày hoặc lịch điều chỉnh
+  final bool
+  isOverride; // True nếu là lịch điều chỉnh thay thế một lịch cố định
   final bool isCancelled; // True nếu buổi học này bị hủy
   final String? originalScheduleId;
   final String? occurrenceId;
@@ -49,8 +51,10 @@ class ResolvedScheduleItem {
 
   /// Tổng số phút học thực tế (loại bỏ thời gian giải lao 30 phút nếu có)
   int get actualStudyMinutes {
-    final fromPeriod =
-        ClassPeriodTimeMapper.getActualStudyMinutes(startPeriod, endPeriod);
+    final fromPeriod = ClassPeriodTimeMapper.getActualStudyMinutes(
+      startPeriod,
+      endPeriod,
+    );
     if (fromPeriod != null) return fromPeriod;
     final sMin = startHour * 60 + startMinute;
     final parts = endTime.split(':');
@@ -95,6 +99,7 @@ class ClassScheduleResolver {
     required List<ClassSchedule> fixedSchedules,
     required List<ClassScheduleOccurrence> occurrences,
     required DateTime date,
+    bool includeCancelled = false,
   }) {
     final dateStr =
         '${date.year}-${date.month.toString().padLeft(2, '0')}-${date.day.toString().padLeft(2, '0')}';
@@ -103,8 +108,9 @@ class ClassScheduleResolver {
     final results = <ResolvedScheduleItem>[];
 
     // 1. Duyệt các lịch học cố định của thứ này
-    final activeSchedulesForDay =
-        fixedSchedules.where((s) => s.isActive && s.dayOfWeek == weekday);
+    final activeSchedulesForDay = fixedSchedules.where(
+      (s) => s.isActive && s.dayOfWeek == weekday,
+    );
 
     for (final schedule in activeSchedulesForDay) {
       // Tìm xem có bản ghi occurrence nào điều chỉnh hoặc hủy buổi này không
@@ -118,7 +124,31 @@ class ClassScheduleResolver {
 
       if (matchOcc != null) {
         if (matchOcc.isCancelled) {
-          // Buổi học bị hủy: Không đưa vào danh sách hiển thị
+          if (includeCancelled) {
+            results.add(
+              ResolvedScheduleItem(
+                id: 'resolved_cancelled_${matchOcc.id}',
+                subjectId: matchOcc.subjectId,
+                subjectName: matchOcc.subjectName,
+                classDate: dateStr,
+                startTime: matchOcc.startTime,
+                endTime: matchOcc.endTime,
+                startPeriod: matchOcc.startPeriod,
+                endPeriod: matchOcc.endPeriod,
+                location: matchOcc.location,
+                teacher: matchOcc.teacher,
+                notes: matchOcc.notes.isNotEmpty
+                    ? matchOcc.notes
+                    : 'Buổi học đã báo nghỉ',
+                isOccurrence: true,
+                isOverride: false,
+                isCancelled: true,
+                originalScheduleId: schedule.id,
+                occurrenceId: matchOcc.id,
+                source: matchOcc.source,
+              ),
+            );
+          }
           continue;
         } else {
           // Buổi học bị điều chỉnh (Override): Dùng thông tin từ Occurrence
@@ -168,10 +198,12 @@ class ClassScheduleResolver {
     }
 
     // 2. Duyệt các lịch riêng lẻ theo ngày (scheduleId == null) của ngày này
-    final standaloneOccurrences = occurrences.where((occ) =>
-        occ.scheduleId == null &&
-        occ.classDate == dateStr &&
-        occ.isScheduled);
+    final standaloneOccurrences = occurrences.where(
+      (occ) =>
+          occ.scheduleId == null &&
+          occ.classDate == dateStr &&
+          (includeCancelled ? true : occ.isScheduled),
+    );
 
     for (final occ in standaloneOccurrences) {
       results.add(
@@ -189,7 +221,7 @@ class ClassScheduleResolver {
           notes: occ.notes,
           isOccurrence: true,
           isOverride: false,
-          isCancelled: false,
+          isCancelled: occ.isCancelled,
           occurrenceId: occ.id,
           source: occ.source,
         ),
@@ -198,7 +230,9 @@ class ClassScheduleResolver {
 
     // Sắp xếp theo giờ bắt đầu
     results.sort(
-        (a, b) => a.startMinutesSinceMidnight.compareTo(b.startMinutesSinceMidnight));
+      (a, b) =>
+          a.startMinutesSinceMidnight.compareTo(b.startMinutesSinceMidnight),
+    );
 
     return results;
   }
@@ -243,8 +277,9 @@ class ClassScheduleResolver {
               id: slotId,
               subjectId: item.subjectId,
               subjectName: item.subjectName,
-              taskTitle:
-                  item.location.isNotEmpty ? 'Tại ${item.location}' : null,
+              taskTitle: item.location.isNotEmpty
+                  ? 'Tại ${item.location}'
+                  : null,
               startAtUtc: slotStartLocal.toUtc(),
               isCancelled: false,
             ),

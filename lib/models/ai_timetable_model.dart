@@ -1,5 +1,6 @@
 import 'class_schedule.dart';
 import 'class_schedule_occurrence.dart';
+import 'timetable_import_model.dart';
 import '../services/class_period_time_mapper.dart';
 
 /// Đại diện cho một buổi học trích xuất từ Gemini Vision AI
@@ -61,11 +62,39 @@ class AiTimetableClass {
       classDate != null &&
       RegExp(r'^\d{4}-\d{2}-\d{2}$').hasMatch(classDate!.trim());
 
-  bool get hasTime =>
-      startTime != null &&
-      endTime != null &&
-      startTime!.trim().isNotEmpty &&
-      endTime!.trim().isNotEmpty;
+  /// Giờ bắt đầu đã quy đổi (từ trường startTime hoặc ánh xạ từ startPeriod/endPeriod)
+  String? get resolvedStartTime {
+    if (startTime != null && isValidTimeString(startTime)) {
+      return startTime!.trim();
+    }
+    final mapped = ClassPeriodTimeMapper.mapPeriodsToTime(
+      startPeriod,
+      endPeriod,
+    );
+    return mapped?.startTime;
+  }
+
+  /// Giờ kết thúc đã quy đổi (từ trường endTime hoặc ánh xạ từ startPeriod/endPeriod)
+  String? get resolvedEndTime {
+    if (endTime != null && isValidTimeString(endTime)) {
+      return endTime!.trim();
+    }
+    final mapped = ClassPeriodTimeMapper.mapPeriodsToTime(
+      startPeriod,
+      endPeriod,
+    );
+    return mapped?.endTime;
+  }
+
+  /// Kiểm tra xem buổi học có khung giờ hợp lệ hay không (không dùng fallback giả)
+  bool get hasTime {
+    final s = resolvedStartTime;
+    final e = resolvedEndTime;
+    if (s == null || e == null) return false;
+    final sMin = timeStringToMinutes(s);
+    final eMin = timeStringToMinutes(e);
+    return sMin != null && eMin != null && sMin < eMin;
+  }
 
   String get weekdayText {
     if (weekday == null || weekday! < 1 || weekday! > 7) {
@@ -112,8 +141,10 @@ class AiTimetableClass {
   }
 
   String get timeOrPeriodText {
-    if (hasTime) {
-      return '$startTime - $endTime${periodText.isNotEmpty ? ' ($periodText)' : ''}';
+    final s = resolvedStartTime;
+    final e = resolvedEndTime;
+    if (s != null && e != null) {
+      return '$s - $e${periodText.isNotEmpty ? ' ($periodText)' : ''}';
     }
     if (periodText.isNotEmpty) {
       return periodText;
@@ -195,8 +226,8 @@ class AiTimetableClass {
     final rawWeekday = (json['weekday'] as num?)?.toInt();
     final effectiveWeekday =
         (rawWeekday != null && rawWeekday >= 1 && rawWeekday <= 7)
-            ? rawWeekday
-            : null;
+        ? rawWeekday
+        : null;
 
     final rawConfidence = (json['confidence'] as num?)?.toDouble() ?? 0.9;
     final clampedConfidence = rawConfidence.clamp(0.0, 1.0);
@@ -229,34 +260,43 @@ class AiTimetableClass {
     );
   }
 
-  /// Chuyển đổi thành ClassScheduleOccurrence (Lịch học theo ngày cụ thể)
-  ClassScheduleOccurrence toOccurrence({
-    required String targetSubjectId,
-    String fallbackStartTime = '08:00',
-    String fallbackEndTime = '09:30',
-  }) {
+  /// Chuyển đổi thành ClassScheduleOccurrence (Lịch học theo ngày cụ thể).
+  /// Tuyệt đối không dùng fallback ngày hoặc giờ giả mạo.
+  ClassScheduleOccurrence toOccurrence({required String targetSubjectId}) {
+    if (!hasSpecificDate) {
+      throw StateError(
+        'Không thể tạo ClassScheduleOccurrence cho môn "$effectiveSubjectName" vì thiếu ngày học cụ thể (classDate).',
+      );
+    }
+
+    final sTime = resolvedStartTime;
+    final eTime = resolvedEndTime;
+    if (sTime == null || eTime == null) {
+      throw StateError(
+        'Không thể tạo ClassScheduleOccurrence cho môn "$effectiveSubjectName" vì thiếu giờ học và không thể quy đổi từ số tiết.',
+      );
+    }
+
+    final sMin = timeStringToMinutes(sTime);
+    final eMin = timeStringToMinutes(eTime);
+    if (sMin == null || eMin == null || sMin >= eMin) {
+      throw StateError(
+        'Không thể tạo ClassScheduleOccurrence cho môn "$effectiveSubjectName" vì khung giờ không hợp lệ ($sTime - $eTime).',
+      );
+    }
+
     final now = DateTime.now();
     final timestamp = now.millisecondsSinceEpoch;
     final generatedId = 'occ_ai_${timestamp}_${uniqueIndex++}';
-
-    // Ngày học bắt buộc phải có
-    final resolvedDate = hasSpecificDate
-        ? classDate!
-        : '${now.year}-${now.month.toString().padLeft(2, '0')}-${now.day.toString().padLeft(2, '0')}';
-
-    // Quy đổi giờ học: Ưu tiên giờ rõ ràng, nếu thiếu dùng ClassPeriodTimeMapper từ số tiết
-    final mapped = ClassPeriodTimeMapper.mapPeriodsToTime(startPeriod, endPeriod);
-    final effectiveStart = hasTime ? startTime! : (mapped?.startTime ?? fallbackStartTime);
-    final effectiveEnd = hasTime ? endTime! : (mapped?.endTime ?? fallbackEndTime);
 
     return ClassScheduleOccurrence(
       id: generatedId,
       scheduleId: null, // Buổi học riêng theo ngày từ import AI
       subjectId: targetSubjectId,
       subjectName: effectiveSubjectName,
-      classDate: resolvedDate,
-      startTime: effectiveStart,
-      endTime: effectiveEnd,
+      classDate: classDate!.trim(),
+      startTime: sTime,
+      endTime: eTime,
       startPeriod: startPeriod,
       endPeriod: endPeriod,
       teacher: teacher?.trim() ?? '',
@@ -269,27 +309,46 @@ class AiTimetableClass {
     );
   }
 
-  /// Chuyển đổi thành ClassSchedule (Thời khóa biểu cố định theo tuần)
-  ClassSchedule toClassSchedule({
-    required String targetSubjectId,
-    String fallbackStartTime = '08:00',
-    String fallbackEndTime = '09:30',
-  }) {
+  /// Chuyển đổi thành ClassSchedule (Thời khóa biểu cố định theo tuần).
+  /// Tuyệt đối không dùng fallback ngày hoặc giờ giả mạo.
+  ClassSchedule toClassSchedule({required String targetSubjectId}) {
+    int? effectiveDay = weekday;
+    if (effectiveDay == null && classDate != null) {
+      final parsed = DateTime.tryParse(classDate!.trim());
+      if (parsed != null) effectiveDay = parsed.weekday;
+    }
+    if (effectiveDay == null || effectiveDay < 1 || effectiveDay > 7) {
+      throw StateError(
+        'Không thể tạo ClassSchedule cho môn "$effectiveSubjectName" vì thiếu thứ trong tuần hợp lệ (1-7).',
+      );
+    }
+
+    final sTime = resolvedStartTime;
+    final eTime = resolvedEndTime;
+    if (sTime == null || eTime == null) {
+      throw StateError(
+        'Không thể tạo ClassSchedule cho môn "$effectiveSubjectName" vì thiếu giờ học và không thể quy đổi từ số tiết.',
+      );
+    }
+
+    final sMin = timeStringToMinutes(sTime);
+    final eMin = timeStringToMinutes(eTime);
+    if (sMin == null || eMin == null || sMin >= eMin) {
+      throw StateError(
+        'Không thể tạo ClassSchedule cho môn "$effectiveSubjectName" vì khung giờ không hợp lệ ($sTime - $eTime).',
+      );
+    }
+
     final timestamp = DateTime.now().millisecondsSinceEpoch;
     final generatedId = 'sched_ai_${timestamp}_${uniqueIndex++}';
-
-    // Quy đổi giờ học: Ưu tiên giờ rõ ràng, nếu thiếu dùng ClassPeriodTimeMapper từ số tiết
-    final mapped = ClassPeriodTimeMapper.mapPeriodsToTime(startPeriod, endPeriod);
-    final effectiveStart = hasTime ? startTime! : (mapped?.startTime ?? fallbackStartTime);
-    final effectiveEnd = hasTime ? endTime! : (mapped?.endTime ?? fallbackEndTime);
 
     return ClassSchedule(
       id: generatedId,
       subjectId: targetSubjectId,
       subjectName: effectiveSubjectName,
-      dayOfWeek: weekday ?? 1,
-      startTime: effectiveStart,
-      endTime: effectiveEnd,
+      dayOfWeek: effectiveDay,
+      startTime: sTime,
+      endTime: eTime,
       location: location?.trim() ?? '',
       teacher: teacher?.trim() ?? '',
       notes: notes?.trim() ?? '',
@@ -335,7 +394,7 @@ class AiTimetableWeek {
   }
 }
 
-/// Kết quả phân tích toàn bộ ảnh từ Gemini Vision
+/// Kết quả phân tích toàn bộ ảnh từ Gemini Vision (kèm thông tin hạn mức sử dụng Phase 7B.0)
 class AiTimetableResult {
   final bool success;
   final String message;
@@ -346,6 +405,16 @@ class AiTimetableResult {
   final int needsReviewCount;
   final int ignoredCount;
 
+  // Trường quản lý hạn mức & token usage (Phase 7B.0)
+  final String? errorCode;
+  final int? remainingDaily;
+  final int? totalDailyLimit;
+  final String? resetAt;
+  final int? retryAfterSeconds;
+  final int promptTokens;
+  final int outputTokens;
+  final int totalTokens;
+
   const AiTimetableResult({
     required this.success,
     required this.message,
@@ -355,6 +424,14 @@ class AiTimetableResult {
     this.validCount = 0,
     this.needsReviewCount = 0,
     this.ignoredCount = 0,
+    this.errorCode,
+    this.remainingDaily,
+    this.totalDailyLimit,
+    this.resetAt,
+    this.retryAfterSeconds,
+    this.promptTokens = 0,
+    this.outputTokens = 0,
+    this.totalTokens = 0,
   });
 
   /// Danh sách tất cả các buổi học được phát hiện từ mọi tuần
@@ -373,8 +450,8 @@ class AiTimetableResult {
   String? get errorMessage => success
       ? null
       : (message.isNotEmpty
-          ? message
-          : (warnings.isNotEmpty ? warnings.first : 'Lỗi không xác định'));
+            ? message
+            : (warnings.isNotEmpty ? warnings.first : 'Lỗi không xác định'));
 
   factory AiTimetableResult.fromJson(Map<String, dynamic> json) {
     final rawWeeks = json['weeks'] is List ? json['weeks'] as List : [];
@@ -387,8 +464,9 @@ class AiTimetableResult {
       }
     }
 
-    final rawWarnings =
-        json['warnings'] is List ? json['warnings'] as List : [];
+    final rawWarnings = json['warnings'] is List
+        ? json['warnings'] as List
+        : [];
     final warningsList = rawWarnings.map((e) => e.toString()).toList();
 
     final summary = json['summary'] is Map ? json['summary'] as Map : {};
@@ -397,11 +475,36 @@ class AiTimetableResult {
     final needsReview = (summary['needsReviewCount'] as num?)?.toInt() ?? 0;
     final ignored = (summary['ignoredCount'] as num?)?.toInt() ?? 0;
 
-    final resolvedMessage = json['message']?.toString() ??
-        json['error']?.toString() ??
-        '';
+    final resolvedMessage =
+        json['message']?.toString() ?? json['error']?.toString() ?? '';
 
     final isSuccess = json['success'] == true && json['error'] == null;
+
+    final errorCode =
+        json['errorCode']?.toString() ?? json['error_code']?.toString();
+    final remaining =
+        (json['remainingDaily'] ?? json['remaining_daily'] as num?)?.toInt();
+    final totalLimit =
+        (json['totalDailyLimit'] ?? json['total_daily_limit'] as num?)?.toInt();
+    final resetAt = json['resetAt']?.toString() ?? json['reset_at']?.toString();
+    final retryAfter =
+        (json['retryAfterSeconds'] ?? json['retry_after_seconds'] as num?)
+            ?.toInt();
+
+    final tokenUsage = json['tokenUsage'] is Map
+        ? json['tokenUsage'] as Map
+        : {};
+    final pTokens =
+        (tokenUsage['promptTokens'] ?? json['prompt_tokens'] as num?)
+            ?.toInt() ??
+        0;
+    final oTokens =
+        (tokenUsage['outputTokens'] ?? json['output_tokens'] as num?)
+            ?.toInt() ??
+        0;
+    final tTokens =
+        (tokenUsage['totalTokens'] ?? json['total_tokens'] as num?)?.toInt() ??
+        0;
 
     return AiTimetableResult(
       success: isSuccess,
@@ -412,15 +515,35 @@ class AiTimetableResult {
       validCount: valid,
       needsReviewCount: needsReview,
       ignoredCount: ignored,
+      errorCode: errorCode,
+      remainingDaily: remaining,
+      totalDailyLimit: totalLimit,
+      resetAt: resetAt,
+      retryAfterSeconds: retryAfter,
+      promptTokens: pTokens,
+      outputTokens: oTokens,
+      totalTokens: tTokens,
     );
   }
 
-  factory AiTimetableResult.error(String message) {
+  factory AiTimetableResult.error(
+    String message, {
+    String? errorCode,
+    int? remainingDaily,
+    int? totalDailyLimit,
+    String? resetAt,
+    int? retryAfterSeconds,
+  }) {
     return AiTimetableResult(
       success: false,
       message: message,
       weeks: const [],
       warnings: [message],
+      errorCode: errorCode,
+      remainingDaily: remainingDaily,
+      totalDailyLimit: totalDailyLimit,
+      resetAt: resetAt,
+      retryAfterSeconds: retryAfterSeconds,
     );
   }
 }

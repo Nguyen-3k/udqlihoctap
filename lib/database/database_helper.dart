@@ -2,11 +2,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:path/path.dart';
 import 'package:sqflite/sqflite.dart';
-import '../models/study_task.dart';
 import '../models/subject.dart';
-import '../models/task_priority.dart';
-import '../models/task_status.dart';
-import '../models/understanding_level.dart';
 
 /// Lớp quản lý cơ sở dữ liệu SQLite cục bộ cho ExamPilot.
 /// Hỗ trợ lưu trữ bền vững cho `subjects`, `study_tasks` và `study_activities` (Study Streak).
@@ -14,7 +10,7 @@ import '../models/understanding_level.dart';
 class DatabaseHelper {
   static const _databaseName = 'exampilot.db';
   static const int databaseVersion =
-      10; // Nâng version lên 10: Thêm bảng class_schedule_occurrences (Phase 6D)
+      12; // Nâng version lên 12: Thêm bảng app_security quản lý mã PIN bảo mật (Phase 7A.3)
   static const _databaseVersion = databaseVersion;
 
   static const tableTasks = 'study_tasks';
@@ -24,6 +20,11 @@ class DatabaseHelper {
   static const tableSessions = 'study_sessions';
   static const tableClassSchedules = 'class_schedules';
   static const tableScheduleOccurrences = 'class_schedule_occurrences';
+  static const tableSecurity = 'app_security';
+
+  // Định nghĩa tên các cột trong bảng app_security (Phase 7A.3)
+  static const columnSecurityKey = 'key';
+  static const columnSecurityValue = 'value';
 
   // Định nghĩa tên các cột trong bảng study_tasks
   static const columnId = 'id';
@@ -40,6 +41,9 @@ class DatabaseHelper {
   static const columnReviewNotes = 'review_notes';
   static const columnTaskReminderEnabled = 'reminder_enabled';
   static const columnTaskReminderMinutes = 'reminder_minutes';
+  static const columnTaskScheduledDate = 'scheduled_date';
+  static const columnTaskStartTime = 'start_time';
+  static const columnTaskEndTime = 'end_time';
 
   // Định nghĩa tên các cột trong bảng class_schedules (Schema v8 - Phase 4.3)
   static const columnScheduleId = 'id';
@@ -110,6 +114,7 @@ class DatabaseHelper {
   static const columnProfileNotifySessionStart = 'notify_session_start';
   static const columnProfileNotifyBreakStart = 'notify_break_start';
   static const columnProfileNotifyBreakEnd = 'notify_break_end';
+  static const columnProfileNotifyDailyMotivation = 'notify_daily_motivation';
   static const columnProfileDailyStudyLimitMinutes =
       'daily_study_limit_minutes';
 
@@ -149,6 +154,7 @@ class DatabaseHelper {
     columnProfileNotifySessionStart: 'INTEGER NOT NULL DEFAULT 1',
     columnProfileNotifyBreakStart: 'INTEGER NOT NULL DEFAULT 1',
     columnProfileNotifyBreakEnd: 'INTEGER NOT NULL DEFAULT 1',
+    columnProfileNotifyDailyMotivation: 'INTEGER NOT NULL DEFAULT 0',
     columnProfileDailyStudyLimitMinutes: 'INTEGER NOT NULL DEFAULT 240',
   };
 
@@ -171,6 +177,9 @@ class DatabaseHelper {
     _database = await _databaseFuture!;
     return _database!;
   }
+
+  /// Kiểm tra xem kết nối cơ sở dữ liệu đã được mở hay chưa.
+  bool get isOpen => _database != null && _database!.isOpen;
 
   /// Cho phép gán Database tùy biến (hỗ trợ kiểm thử hoặc test in-memory).
   void setDatabaseForTesting(Database? db) {
@@ -222,6 +231,7 @@ class DatabaseHelper {
         $columnProfileNotifySessionStart INTEGER NOT NULL DEFAULT 1,
         $columnProfileNotifyBreakStart INTEGER NOT NULL DEFAULT 1,
         $columnProfileNotifyBreakEnd INTEGER NOT NULL DEFAULT 1,
+        $columnProfileNotifyDailyMotivation INTEGER NOT NULL DEFAULT 0,
         $columnProfileDailyStudyLimitMinutes INTEGER NOT NULL DEFAULT 240
       )
     ''');
@@ -309,7 +319,9 @@ class DatabaseHelper {
   }
 
   /// Tạo bảng `class_schedule_occurrences` và các index phục vụ Lịch học theo ngày / ghi đè (Schema v10 - Phase 6D).
-  static Future<void> createScheduleOccurrencesTable(DatabaseExecutor db) async {
+  static Future<void> createScheduleOccurrencesTable(
+    DatabaseExecutor db,
+  ) async {
     await db.execute('''
       CREATE TABLE IF NOT EXISTS $tableScheduleOccurrences (
         $columnOccId TEXT PRIMARY KEY,
@@ -342,6 +354,16 @@ class DatabaseHelper {
     await db.execute(
       'CREATE INDEX IF NOT EXISTS idx_occ_subject ON $tableScheduleOccurrences($columnOccSubjectId)',
     );
+  }
+
+  /// Tạo bảng `app_security` lưu trữ thông tin mã PIN bảo mật (Phase 7A.3).
+  static Future<void> createSecurityTable(DatabaseExecutor db) async {
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS $tableSecurity (
+        $columnSecurityKey TEXT PRIMARY KEY,
+        $columnSecurityValue TEXT NOT NULL
+      )
+    ''');
   }
 
   /// Bổ sung các cột v7 còn thiếu vào bảng `user_profile` một cách an toàn và idempotent.
@@ -383,9 +405,40 @@ class DatabaseHelper {
     }
   }
 
+  /// Bổ sung các cột v11 còn thiếu (lên lịch học cụ thể) vào bảng `study_tasks` một cách an toàn và idempotent.
+  static Future<void> upgradeTasksColumnsToV11(DatabaseExecutor db) async {
+    final tasksInfo = await db.rawQuery('PRAGMA table_info($tableTasks)');
+    final hasScheduledDate = tasksInfo.any(
+      (col) => col['name'] == columnTaskScheduledDate,
+    );
+    if (!hasScheduledDate) {
+      await db.execute(
+        'ALTER TABLE $tableTasks ADD COLUMN $columnTaskScheduledDate TEXT',
+      );
+    }
+
+    final hasStartTime = tasksInfo.any(
+      (col) => col['name'] == columnTaskStartTime,
+    );
+    if (!hasStartTime) {
+      await db.execute(
+        'ALTER TABLE $tableTasks ADD COLUMN $columnTaskStartTime TEXT',
+      );
+    }
+
+    final hasEndTime = tasksInfo.any((col) => col['name'] == columnTaskEndTime);
+    if (!hasEndTime) {
+      await db.execute(
+        'ALTER TABLE $tableTasks ADD COLUMN $columnTaskEndTime TEXT',
+      );
+    }
+  }
+
   /// Bổ sung cột teacher vào bảng `class_schedules` một cách an toàn và idempotent.
   static Future<void> upgradeClassSchedulesColumns(DatabaseExecutor db) async {
-    final tableInfo = await db.rawQuery('PRAGMA table_info($tableClassSchedules)');
+    final tableInfo = await db.rawQuery(
+      'PRAGMA table_info($tableClassSchedules)',
+    );
     final hasTeacher = tableInfo.any(
       (col) => col['name'] == columnScheduleTeacher,
     );
@@ -425,7 +478,10 @@ class DatabaseHelper {
         $columnUnderstandingLevel TEXT,
         $columnReviewNotes TEXT,
         $columnTaskReminderEnabled INTEGER NOT NULL DEFAULT 0,
-        $columnTaskReminderMinutes INTEGER NOT NULL DEFAULT 10
+        $columnTaskReminderMinutes INTEGER NOT NULL DEFAULT 10,
+        $columnTaskScheduledDate TEXT,
+        $columnTaskStartTime TEXT,
+        $columnTaskEndTime TEXT
       )
     ''');
 
@@ -456,9 +512,11 @@ class DatabaseHelper {
     // 7. Tạo bảng buổi học theo ngày / ghi đè (class_schedule_occurrences v10 - Phase 6D)
     await createScheduleOccurrencesTable(db);
 
-    // Chèn dữ liệu mẫu ban đầu cho CSDL mới tạo
+    // 8. Tạo bảng bảo mật và mã PIN (app_security v12 - Phase 7A.3)
+    await createSecurityTable(db);
+
+    // Chèn dữ liệu mẫu ban đầu cho CSDL mới tạo (Chỉ nạp danh mục môn học cấu trúc, không tự nạp task mẫu)
     await _seedInitialSubjects(db);
-    await _seedInitialTasks(db);
   }
 
   @visibleForTesting
@@ -514,65 +572,6 @@ class DatabaseHelper {
       batch.insert(
         tableSubjects,
         s.toMap(),
-        conflictAlgorithm: ConflictAlgorithm.replace,
-      );
-    }
-    await batch.commit(noResult: true);
-  }
-
-  /// Nạp các công việc mẫu ban đầu có liên kết subject_id (chỉ khi bảng chưa có dữ liệu).
-  Future<void> _seedInitialTasks(Database db) async {
-    final count = Sqflite.firstIntValue(
-      await db.rawQuery('SELECT COUNT(*) FROM $tableTasks'),
-    );
-    if (count != null && count > 0) {
-      return; // Đã có dữ liệu công việc thì không ghi đè
-    }
-
-    final now = DateTime.now();
-    final sampleTasks = [
-      StudyTask(
-        id: 'task_1',
-        title: 'Ôn tập chương 3 Đạo hàm',
-        subjectId: 'subj_1',
-        subject: 'Toán cao cấp',
-        deadline: now.add(const Duration(hours: 4)),
-        estimatedMinutes: 60,
-        priority: TaskPriority.high,
-        status: TaskStatus.inProgress,
-        notes: 'Cần chú ý công thức đạo hàm hàm hợp và định lý Fermat.',
-      ),
-      StudyTask(
-        id: 'task_2',
-        title: 'Thực hành viết câu lệnh SQL JOIN',
-        subjectId: 'subj_3',
-        subject: 'Cơ sở dữ liệu',
-        deadline: now.add(const Duration(days: 1)),
-        estimatedMinutes: 45,
-        priority: TaskPriority.medium,
-        status: TaskStatus.todo,
-        notes: 'Phân biệt rõ ràng giữa INNER JOIN và LEFT JOIN.',
-      ),
-      StudyTask(
-        id: 'task_3',
-        title: 'Đọc tài liệu CSS Flexbox & Grid',
-        subjectId: 'subj_2',
-        subject: 'Lập trình Web',
-        deadline: now.subtract(const Duration(hours: 2)),
-        estimatedMinutes: 30,
-        priority: TaskPriority.low,
-        status: TaskStatus.completed,
-        notes: 'Đã nắm vững align-items và justify-content.',
-        understandingLevel: UnderstandingLevel.mastered,
-        reviewNotes: 'Đã áp dụng thành thạo CSS Flexbox vào bố cục dự án.',
-      ),
-    ];
-
-    final batch = db.batch();
-    for (final task in sampleTasks) {
-      batch.insert(
-        tableTasks,
-        task.toMap(),
         conflictAlgorithm: ConflictAlgorithm.replace,
       );
     }
@@ -743,6 +742,16 @@ class DatabaseHelper {
       // Nâng cấp bổ sung bảng class_schedule_occurrences (Phase 6D)
       await createScheduleOccurrencesTable(db);
     }
+
+    if (oldVersion < 11) {
+      // Nâng cấp bổ sung cột scheduled_date, start_time, end_time cho study_tasks (Phase 7A)
+      await upgradeTasksColumnsToV11(db);
+    }
+
+    if (oldVersion < 12) {
+      // Nâng cấp bổ sung bảng app_security quản lý mã PIN bảo mật (Phase 7A.3)
+      await createSecurityTable(db);
+    }
   }
 
   /// Đóng kết nối cơ sở dữ liệu.
@@ -753,5 +762,47 @@ class DatabaseHelper {
       _database = null;
       _databaseFuture = null;
     }
+  }
+
+  /// Đặt lại có chọn lọc các nhóm dữ liệu theo yêu cầu (Phase 7A.2).
+  /// Đảm bảo tính toàn vẹn dữ liệu, xóa an toàn theo thứ tự ràng buộc khóa ngoại,
+  /// tuyệt đối không xóa nhầm các nhóm không được chọn.
+  Future<void> resetSelectedData({
+    bool resetSubjects = false,
+    bool resetTasks = false,
+    bool resetSchedules = false,
+    bool resetSessions = false,
+    bool resetActivities = false,
+  }) async {
+    final db = await database;
+    await db.transaction((txn) async {
+      // 1. Xóa thời khóa biểu (occurrences trước, schedules sau)
+      if (resetSchedules) {
+        await txn.delete(tableScheduleOccurrences);
+        await txn.delete(tableClassSchedules);
+      }
+
+      // 2. Xóa công việc học tập
+      if (resetTasks) {
+        await txn.delete(tableTasks);
+      }
+
+      // 3. Xóa lịch sử hoạt động & chuỗi học tập (Streak)
+      if (resetActivities) {
+        await txn.delete(tableActivities);
+      }
+
+      // 4. Xóa lịch sử các phiên học Study Timer
+      if (resetSessions) {
+        await txn.delete(tableSessions);
+      }
+
+      // 5. Xóa danh mục môn học (nếu chọn). Lưu ý: cascade sạch lịch học phụ thuộc
+      if (resetSubjects) {
+        await txn.delete(tableScheduleOccurrences);
+        await txn.delete(tableClassSchedules);
+        await txn.delete(tableSubjects);
+      }
+    });
   }
 }

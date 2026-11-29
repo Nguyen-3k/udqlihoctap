@@ -288,28 +288,40 @@ class ImportedScheduleItem {
       final dt = DateTime.tryParse(classDate!);
       if (dt != null) effectiveDay = dt.weekday;
     }
-    if (effectiveDay == null || effectiveDay < 1 || effectiveDay > 7) return false;
+    if (effectiveDay == null || effectiveDay < 1 || effectiveDay > 7) {
+      return false;
+    }
     if (startTime == null || endTime == null) return false;
-    if (!isValidTimeString(startTime) || !isValidTimeString(endTime)) return false;
+    if (!isValidTimeString(startTime) || !isValidTimeString(endTime)) {
+      return false;
+    }
     final startMin = timeStringToMinutes(startTime)!;
     final endMin = timeStringToMinutes(endTime)!;
     if (startMin >= endMin) return false;
     final trimmedName = matchedSubjectName.trim();
-    if (trimmedName.isEmpty || isProhibitedSubjectName(trimmedName)) return false;
+    if (trimmedName.isEmpty || isProhibitedSubjectName(trimmedName)) {
+      return false;
+    }
     return true;
   }
 
   /// Kiểm tra xem dòng này có thể lưu thành ClassScheduleOccurrence hợp lệ hay không
   bool get isValidForOccurrenceSave {
     if (hasError) return false;
-    if (classDate == null || DateTime.tryParse(classDate!) == null) return false;
+    if (classDate == null || DateTime.tryParse(classDate!) == null) {
+      return false;
+    }
     if (startTime == null || endTime == null) return false;
-    if (!isValidTimeString(startTime) || !isValidTimeString(endTime)) return false;
+    if (!isValidTimeString(startTime) || !isValidTimeString(endTime)) {
+      return false;
+    }
     final startMin = timeStringToMinutes(startTime)!;
     final endMin = timeStringToMinutes(endTime)!;
     if (startMin >= endMin) return false;
     final trimmedName = matchedSubjectName.trim();
-    if (trimmedName.isEmpty || isProhibitedSubjectName(trimmedName)) return false;
+    if (trimmedName.isEmpty || isProhibitedSubjectName(trimmedName)) {
+      return false;
+    }
     return true;
   }
 
@@ -344,12 +356,17 @@ class ImportedScheduleItem {
   /// Khung giờ hiển thị ("HH:mm - HH:mm")
   String get timeRangeText {
     if (startTime == null && endTime == null) return 'Chưa rõ giờ';
-    return '${startTime ?? '??'}' ' - ' '${endTime ?? '??'}';
+    return '${startTime ?? '??'}'
+        ' - '
+        '${endTime ?? '??'}';
   }
 
   /// Thời lượng học thực tế (phút) - Tự động loại bỏ thời gian nghỉ giải lao nếu có thông tin số tiết
   int get actualStudyMinutes {
-    final mapped = ClassPeriodTimeMapper.getActualStudyMinutes(startPeriod, endPeriod);
+    final mapped = ClassPeriodTimeMapper.getActualStudyMinutes(
+      startPeriod,
+      endPeriod,
+    );
     if (mapped != null) return mapped;
     if (startTime != null && endTime != null) {
       final s = timeStringToMinutes(startTime);
@@ -398,8 +415,15 @@ class ImportedScheduleItem {
     );
   }
 
-  /// Chuyển đổi sang `ClassScheduleOccurrence` để lưu vào cơ sở dữ liệu (Phase 6D)
+  /// Chuyển đổi sang `ClassScheduleOccurrence` để lưu vào cơ sở dữ liệu (Phase 6D).
+  /// Tuyệt đối không dùng fallback ngày hoặc giờ giả mạo.
   ClassScheduleOccurrence toOccurrence({required String targetSubjectId}) {
+    if (!isValidForOccurrenceSave) {
+      throw StateError(
+        'Không thể chuyển đổi mục thời khóa biểu không hợp lệ sang ClassScheduleOccurrence: '
+        'môn="$matchedSubjectName", ngày=$classDate, giờ="$startTime - $endTime", trạng thái=$status',
+      );
+    }
     final timestamp = DateTime.now().millisecondsSinceEpoch;
     final generatedId = 'occ_imp_${timestamp}_$rowIndex';
 
@@ -408,9 +432,9 @@ class ImportedScheduleItem {
       scheduleId: null,
       subjectId: targetSubjectId,
       subjectName: matchedSubjectName.trim(),
-      classDate: classDate ?? DateTime.now().toIso8601String().substring(0, 10),
-      startTime: startTime ?? '08:00',
-      endTime: endTime ?? '09:30',
+      classDate: classDate!,
+      startTime: startTime!,
+      endTime: endTime!,
       startPeriod: startPeriod,
       endPeriod: endPeriod,
       teacher: teacher.trim(),
@@ -443,7 +467,8 @@ class TimetableParseResult {
   bool get isSuccess => fatalError == null && items.isNotEmpty;
   int get validCount => items.where((i) => !i.hasError).length;
   int get errorCount => items.where((i) => i.hasError).length;
-  int get selectedCount => items.where((i) => i.isSelected && !i.hasError).length;
+  int get selectedCount =>
+      items.where((i) => i.isSelected && !i.hasError).length;
 }
 
 /// Tóm tắt sau khi thực thi nhập vào cơ sở dữ liệu

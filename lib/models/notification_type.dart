@@ -9,7 +9,8 @@ enum AppNotificationType {
   sessionOngoing('session_ongoing'),
   sessionCompleted('session_completed'),
   breakStart('break_start'),
-  breakEnd('break_end');
+  breakEnd('break_end'),
+  dailyMotivation('daily_motivation');
 
   final String wireValue;
   const AppNotificationType(this.wireValue);
@@ -51,6 +52,8 @@ class NotificationIds {
 
   static int breakEnd(String sessionId, int breakIndex) =>
       stablePositiveInt('break_end:$sessionId:$breakIndex');
+
+  static const int dailyMotivation = 999901;
 }
 
 /// Định nghĩa metadata cho một Android Notification Channel cố định.
@@ -60,6 +63,7 @@ class NotificationChannelSpec {
   final String description;
   final Importance importance;
   final bool playSound;
+  final AndroidNotificationSound? sound;
   final bool enableVibration;
   final AudioAttributesUsage audioAttributesUsage;
 
@@ -69,6 +73,7 @@ class NotificationChannelSpec {
     required this.description,
     required this.importance,
     this.playSound = true,
+    this.sound,
     this.enableVibration = true,
     this.audioAttributesUsage = AudioAttributesUsage.notification,
   });
@@ -80,6 +85,7 @@ class NotificationChannelSpec {
       description: description,
       importance: importance,
       playSound: playSound,
+      sound: sound,
       enableVibration: enableVibration,
       audioAttributesUsage: audioAttributesUsage,
     );
@@ -97,6 +103,8 @@ class NotificationChannelRegistry {
   static const String sessionStartChannelId = 'exampilot_session_status_v1';
   static const String sessionCompletionChannelId =
       'exampilot_session_completion_v1';
+  static const String dailyMotivationChannelId =
+      'exampilot_daily_motivation_v1';
 
   static const NotificationChannelSpec preStudyChannel =
       NotificationChannelSpec(
@@ -131,6 +139,17 @@ class NotificationChannelRegistry {
         enableVibration: true,
       );
 
+  static const NotificationChannelSpec dailyMotivationChannel =
+      NotificationChannelSpec(
+        id: dailyMotivationChannelId,
+        name: 'Động viên hằng ngày',
+        description:
+            'Thông báo lời khuyên và động viên học tập tích cực hằng ngày.',
+        importance: Importance.defaultImportance,
+        playSound: true,
+        enableVibration: true,
+      );
+
   static final List<NotificationChannelSpec> fixedAlarmChannels = [
     for (final soundId in UserProfile.validAlarmSoundIds)
       NotificationChannelSpec(
@@ -141,6 +160,9 @@ class NotificationChannelRegistry {
         description: 'Kênh thông báo báo thức khi đến giờ học.',
         importance: Importance.max,
         playSound: soundId != 'none',
+        sound: soundId == 'none'
+            ? null
+            : RawResourceAndroidNotificationSound(soundId),
         enableVibration: true,
         audioAttributesUsage: AudioAttributesUsage.alarm,
       ),
@@ -156,6 +178,9 @@ class NotificationChannelRegistry {
         description: 'Thông báo bắt đầu và hết thời gian nghỉ giải lao.',
         importance: Importance.high,
         playSound: soundId != 'none',
+        sound: soundId == 'none'
+            ? null
+            : RawResourceAndroidNotificationSound(soundId),
         enableVibration: true,
         audioAttributesUsage: AudioAttributesUsage.notification,
       ),
@@ -165,6 +190,7 @@ class NotificationChannelRegistry {
     preStudyChannel,
     sessionStartChannel,
     sessionCompletionChannel,
+    dailyMotivationChannel,
     ...fixedAlarmChannels,
     ...fixedBreakChannels,
   ];
@@ -195,6 +221,8 @@ class NotificationChannelRegistry {
         return sessionStartChannel;
       case AppNotificationType.sessionCompleted:
         return sessionCompletionChannel;
+      case AppNotificationType.dailyMotivation:
+        return dailyMotivationChannel;
       case AppNotificationType.alarmOnTime:
         final targetId = alarmChannelIdFor(profile.alarmSoundId);
         return fixedAlarmChannels.firstWhere(
@@ -219,6 +247,18 @@ class NotificationChannelRegistry {
         return 'Chuông trường học';
       case 'alarm_energetic':
         return 'Nhịp điệu sôi động';
+      case 'alarm_8bit_coin':
+        return 'Retro Coin';
+      case 'alarm_level_up':
+        return 'Level Up';
+      case 'alarm_arcade_start':
+        return 'Arcade Start';
+      case 'alarm_funny_boing':
+        return 'Funny Boing';
+      case 'alarm_laser_pulse':
+        return 'Laser Pulse';
+      case 'alarm_scifi_radar':
+        return 'Sci-fi Radar';
       default:
         return 'Mặc định';
     }
@@ -232,6 +272,18 @@ class NotificationChannelRegistry {
         return 'Giọt nước';
       case 'break_marimba':
         return 'Thư giãn';
+      case 'break_cute_bloop':
+        return 'Cute Bloop';
+      case 'break_squeaky_toy':
+        return 'Squeaky Toy';
+      case 'break_morning_birds':
+        return 'Morning Birds';
+      case 'break_soft_rain':
+        return 'Soft Rain';
+      case 'break_ocean_waves':
+        return 'Ocean Waves';
+      case 'break_digital_chime':
+        return 'Digital Chime';
       default:
         return 'Mặc định';
     }

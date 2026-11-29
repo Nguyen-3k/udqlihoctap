@@ -90,3 +90,26 @@ class WebOccurrenceStorage {
     _inMemoryOccurrences.clear();
   }
 }
+
+/// Triển khai lưu trữ mã PIN và bảo mật dự phòng khi không chạy trên Web (Unit Test / Mock).
+///
+/// LƯU Ý VÀ GIỚI HẠN BẢO MẬT:
+/// - Đây CHỈ LÀ CƠ CHẾ DỰ PHÒNG (FALLBACK) trong bộ nhớ phục vụ Unit Test và Mock môi trường.
+/// - Không cung cấp bảo mật phần cứng từ Android Keystore.
+class WebPinStorage {
+  static final Map<String, String> _inMemorySecurity = {};
+
+  static String? getValue(String key) => _inMemorySecurity[key];
+
+  static void setValue(String key, String value) {
+    _inMemorySecurity[key] = value;
+  }
+
+  static void removeValue(String key) {
+    _inMemorySecurity.remove(key);
+  }
+
+  static void clear() {
+    _inMemorySecurity.clear();
+  }
+}

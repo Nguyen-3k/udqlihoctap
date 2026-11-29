@@ -751,8 +751,13 @@ void main() {
             // Không có lỗi render trên tab Tổng quan
             expect(find.text('ExamPilot'), findsOneWidget);
 
-            // Chuyển sang tab Kế hoạch
-            await tester.tap(find.text('Kế hoạch'));
+            // Chuyển sang tab Lịch / Kế hoạch
+            final calendarTabFinder = find.text('Lịch');
+            await tester.tap(
+              calendarTabFinder.evaluate().isNotEmpty
+                  ? calendarTabFinder
+                  : find.text('Kế hoạch'),
+            );
             await tester.pumpAndSettle();
             expect(find.byType(PlanScreen), findsOneWidget);
 
@@ -770,6 +775,10 @@ void main() {
             await tester.tap(find.text('Cá nhân'));
             await tester.pumpAndSettle();
             expect(find.byType(ProfileScreen), findsOneWidget);
+
+            // Quay lại tab Tổng quan cho viewport tiếp theo
+            await tester.tap(find.text('Tổng quan'));
+            await tester.pumpAndSettle();
 
             tester.view.resetPhysicalSize();
           }

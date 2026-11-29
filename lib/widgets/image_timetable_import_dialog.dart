@@ -23,11 +23,13 @@ class ImageTimetableImportDialog extends StatefulWidget {
   final Future<void> Function({
     required List<ClassSchedule> schedules,
     required List<Subject> newSubjects,
-  }) onImport;
+  })
+  onImport;
   final Future<void> Function({
     required List<ClassScheduleOccurrence> occurrences,
     required List<Subject> newSubjects,
-  })? onImportOccurrences;
+  })?
+  onImportOccurrences;
 
   const ImageTimetableImportDialog({
     super.key,
@@ -53,11 +55,20 @@ class _ImageTimetableImportDialogState
   OcrEngineStatus _ocrStatus = OcrEngineStatus.idle;
   String? _statusMessage;
   bool _isProcessing = false;
-  bool _showImagePreview = true;
+  bool _showImagePreview = false;
   bool _saveAsOccurrence = true;
   AiTimetableResult? _aiResult;
 
   AiTimetableResult? get aiResult => _aiResult;
+
+  // Hạn mức AI hàng ngày của thiết bị (Phase 7B.0)
+  int? _remainingDailyQuota;
+  int _totalDailyLimit = 2;
+  String? _quotaResetAt;
+
+  int? get remainingDailyQuota => _remainingDailyQuota;
+  int get totalDailyLimit => _totalDailyLimit;
+  String? get quotaResetAt => _quotaResetAt;
 
   // Danh sách các dòng lịch học đã bóc tách / nhập thủ công từ ảnh
   final List<ImportedScheduleItem> _items = [];
@@ -77,6 +88,25 @@ class _ImageTimetableImportDialogState
     super.initState();
     _coordinator = widget.coordinator ?? ImageTimetableCoordinator();
     _aiService = widget.aiService ?? SupabaseTimetableAiService();
+    _loadQuotaInfo();
+  }
+
+  Future<void> _loadQuotaInfo() async {
+    try {
+      final quota = await _aiService.getQuotaInfo();
+      if (!mounted) return;
+      setState(() {
+        _remainingDailyQuota =
+            (quota['remaining_daily'] ?? quota['remainingDaily'] as num?)
+                ?.toInt() ??
+            2;
+        _totalDailyLimit =
+            (quota['total_daily_limit'] ?? quota['totalDailyLimit'] as num?)
+                ?.toInt() ??
+            2;
+        _quotaResetAt = (quota['reset_at'] ?? quota['resetAt'])?.toString();
+      });
+    } catch (_) {}
   }
 
   // --- THAO TÁC CHỌN VÀ ĐỔI ẢNH (CAMERA & GALLERY) ---
@@ -138,12 +168,19 @@ class _ImageTimetableImportDialogState
                       color: ctx.primaryContainerColor,
                       shape: BoxShape.circle,
                     ),
-                    child: const Icon(Icons.camera_alt_rounded,
-                        color: AppColors.primary, size: 22),
+                    child: const Icon(
+                      Icons.camera_alt_rounded,
+                      color: AppColors.primary,
+                      size: 22,
+                    ),
                   ),
-                  title: const Text('Chụp ảnh mới bằng Camera',
-                      style: TextStyle(fontWeight: FontWeight.w600)),
-                  subtitle: const Text('Chụp trực tiếp thời khóa biểu giấy hoặc màn hình'),
+                  title: const Text(
+                    'Chụp ảnh mới bằng Camera',
+                    style: TextStyle(fontWeight: FontWeight.w600),
+                  ),
+                  subtitle: const Text(
+                    'Chụp trực tiếp thời khóa biểu giấy hoặc màn hình',
+                  ),
                   onTap: () {
                     Navigator.of(ctx).pop();
                     _pickImage(source: TimetableImageSource.camera);
@@ -156,12 +193,19 @@ class _ImageTimetableImportDialogState
                       color: ctx.primaryContainerColor,
                       shape: BoxShape.circle,
                     ),
-                    child: const Icon(Icons.photo_library_rounded,
-                        color: AppColors.primary, size: 22),
+                    child: const Icon(
+                      Icons.photo_library_rounded,
+                      color: AppColors.primary,
+                      size: 22,
+                    ),
                   ),
-                  title: const Text('Chọn ảnh từ Thư viện thiết bị',
-                      style: TextStyle(fontWeight: FontWeight.w600)),
-                  subtitle: const Text('Chọn ảnh chụp màn hình hoặc tệp ảnh có sẵn (JPG, PNG)'),
+                  title: const Text(
+                    'Chọn ảnh từ Thư viện thiết bị',
+                    style: TextStyle(fontWeight: FontWeight.w600),
+                  ),
+                  subtitle: const Text(
+                    'Chọn ảnh chụp màn hình hoặc tệp ảnh có sẵn (JPG, PNG)',
+                  ),
                   onTap: () {
                     Navigator.of(ctx).pop();
                     _pickImage(source: TimetableImageSource.gallery);
@@ -176,6 +220,9 @@ class _ImageTimetableImportDialogState
   }
 
   Future<void> _runRecognition(TimetableImage image) async {
+    // Chống double-tap hoặc gửi yêu cầu trùng lặp khi đang xử lý
+    if (_isProcessing) return;
+
     setState(() {
       _isProcessing = true;
       _ocrStatus = OcrEngineStatus.processing;
@@ -192,15 +239,49 @@ class _ImageTimetableImportDialogState
       if (!mounted) return;
 
       _aiResult = aiResult;
+      if (aiResult.remainingDaily != null) {
+        _remainingDailyQuota = aiResult.remainingDaily;
+      }
+      if (aiResult.totalDailyLimit != null) {
+        _totalDailyLimit = aiResult.totalDailyLimit!;
+      }
+      if (aiResult.resetAt != null) {
+        _quotaResetAt = aiResult.resetAt;
+      }
 
       // Nếu Gemini AI báo lỗi (HTTP error, API key lỗi, quota limit, ...)
       // dừng ngay và thông báo lỗi rõ ràng cho người dùng, KHÔNG tự ý chuyển sang ML Kit
       if (!aiResult.success) {
+        String msg =
+            aiResult.errorMessage ??
+            'Không thể phân tích ảnh thời khóa biểu bằng Gemini Vision.';
+
+        if (aiResult.errorCode == 'DAILY_LIMIT_REACHED') {
+          msg =
+              'Bạn đã sử dụng hết hạn mức phân tích AI hôm nay (${_remainingDailyQuota ?? 0}/$_totalDailyLimit lượt). '
+              'Bạn vẫn có thể nhận diện miễn phí không giới hạn bằng ML Kit trên thiết bị hoặc thêm buổi học thủ công.';
+        } else if (aiResult.errorCode == 'RATE_LIMITED') {
+          msg =
+              'Bạn đã gửi yêu cầu quá nhanh. Vui lòng đợi 1 phút trước khi thử lại.';
+        } else if (aiResult.errorCode == 'REQUEST_IN_PROGRESS') {
+          msg =
+              'Yêu cầu phân tích AI trước đó đang được xử lý. Vui lòng đợi trong giây lát.';
+        } else if (aiResult.errorCode == 'GLOBAL_LIMIT_REACHED') {
+          msg =
+              'Hệ thống đã đạt giới hạn yêu cầu AI trong ngày. Vui lòng thử lại vào ngày mai hoặc sử dụng ML Kit trên thiết bị.';
+        } else if (aiResult.errorCode == 'IMAGE_TOO_LARGE') {
+          msg =
+              'Dung lượng ảnh vượt quá giới hạn tối đa 8 MB. Vui lòng chọn ảnh dung lượng nhỏ hơn.';
+        } else if (aiResult.errorCode == 'TOKEN_LIMIT_EXCEEDED') {
+          msg =
+              'Thời khóa biểu quá dài khiến phản hồi AI bị ngắt quãng (vượt 2048 output tokens). '
+              'Vui lòng chụp hoặc cắt ảnh với ít tuần/ít môn hơn để phân tích chính xác.';
+        }
+
         setState(() {
           _isProcessing = false;
           _ocrStatus = OcrEngineStatus.error;
-          _statusMessage = aiResult.errorMessage ??
-              'Không thể phân tích ảnh thời khóa biểu bằng Gemini Vision.';
+          _statusMessage = msg;
         });
         return;
       }
@@ -244,7 +325,8 @@ class _ImageTimetableImportDialogState
         String? resolvedEndTime = cls.endTime;
         String? periodWarning;
 
-        final hasExplicitTime = resolvedStartTime != null &&
+        final hasExplicitTime =
+            resolvedStartTime != null &&
             resolvedStartTime.isNotEmpty &&
             resolvedEndTime != null &&
             resolvedEndTime.isNotEmpty;
@@ -416,12 +498,13 @@ class _ImageTimetableImportDialogState
     final isNew = item == null;
     final formKey = GlobalKey<FormState>();
 
-    final subjectController =
-        TextEditingController(text: item?.matchedSubjectName ?? '');
-    final locationController =
-        TextEditingController(text: item?.location ?? '');
-    final teacherController =
-        TextEditingController(text: item?.teacher ?? '');
+    final subjectController = TextEditingController(
+      text: item?.matchedSubjectName ?? '',
+    );
+    final locationController = TextEditingController(
+      text: item?.location ?? '',
+    );
+    final teacherController = TextEditingController(text: item?.teacher ?? '');
     final notesController = TextEditingController(text: item?.notes ?? '');
     final startPeriodController = TextEditingController(
       text: item?.startPeriod != null ? item!.startPeriod.toString() : '',
@@ -431,8 +514,9 @@ class _ImageTimetableImportDialogState
     );
 
     int selectedDay = item?.dayOfWeek ?? DateTime.now().weekday;
-    DateTime? selectedDate =
-        item?.classDate != null ? DateTime.tryParse(item!.classDate!) : null;
+    DateTime? selectedDate = item?.classDate != null
+        ? DateTime.tryParse(item!.classDate!)
+        : null;
 
     TimeOfDay startTime = item?.startTime != null
         ? _parseTime(item!.startTime!)
@@ -445,7 +529,10 @@ class _ImageTimetableImportDialogState
     bool isNewSub = item?.isNewSubject ?? true;
     bool autoSyncTimeWithPeriod = true;
 
-    PeriodTimeMappingResult? resolvePeriodMapping(String spText, String epText) {
+    PeriodTimeMappingResult? resolvePeriodMapping(
+      String spText,
+      String epText,
+    ) {
       final s = int.tryParse(spText.trim());
       final e = int.tryParse(epText.trim());
       if (s == null || e == null) return null;
@@ -460,7 +547,8 @@ class _ImageTimetableImportDialogState
             return AlertDialog(
               backgroundColor: ctx.surfaceColor,
               shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(18)),
+                borderRadius: BorderRadius.circular(18),
+              ),
               title: Text(
                 isNew ? 'Thêm buổi học từ ảnh' : 'Chỉnh sửa thông tin buổi học',
                 style: TextStyle(
@@ -523,7 +611,9 @@ class _ImageTimetableImportDialogState
                         // Dropdown liên kết môn học
                         Container(
                           padding: const EdgeInsets.symmetric(
-                              horizontal: 12, vertical: 4),
+                            horizontal: 12,
+                            vertical: 4,
+                          ),
                           decoration: BoxDecoration(
                             color: ctx.surfaceMutedColor,
                             borderRadius: BorderRadius.circular(12),
@@ -573,8 +663,9 @@ class _ImageTimetableImportDialogState
                                   } else {
                                     isNewSub = false;
                                     matchedSubId = val;
-                                    final found = widget.subjects
-                                        .firstWhere((s) => s.id == val);
+                                    final found = widget.subjects.firstWhere(
+                                      (s) => s.id == val,
+                                    );
                                     subjectController.text = found.name;
                                   }
                                 });
@@ -603,7 +694,9 @@ class _ImageTimetableImportDialogState
                           borderRadius: BorderRadius.circular(12),
                           child: Container(
                             padding: const EdgeInsets.symmetric(
-                                horizontal: 12, vertical: 12),
+                              horizontal: 12,
+                              vertical: 12,
+                            ),
                             decoration: BoxDecoration(
                               color: ctx.surfaceMutedColor,
                               borderRadius: BorderRadius.circular(12),
@@ -630,7 +723,7 @@ class _ImageTimetableImportDialogState
                                         selectedDate != null
                                             ? '${selectedDate!.day.toString().padLeft(2, '0')}/${selectedDate!.month.toString().padLeft(2, '0')}/${selectedDate!.year}'
                                             : (item?.classDate ??
-                                                'Chọn ngày (định dạng YYYY-MM-DD)'),
+                                                  'Chọn ngày (định dạng YYYY-MM-DD)'),
                                         style: TextStyle(
                                           fontSize: 13.5,
                                           fontWeight: selectedDate != null
@@ -643,10 +736,13 @@ class _ImageTimetableImportDialogState
                                 ),
                                 if (selectedDate != null)
                                   IconButton(
-                                    icon: const Icon(Icons.clear_rounded,
-                                        size: 18),
+                                    icon: const Icon(
+                                      Icons.clear_rounded,
+                                      size: 18,
+                                    ),
                                     onPressed: () => setDialogState(
-                                        () => selectedDate = null),
+                                      () => selectedDate = null,
+                                    ),
                                     visualDensity: VisualDensity.compact,
                                   ),
                               ],
@@ -660,7 +756,9 @@ class _ImageTimetableImportDialogState
                           initialValue: selectedDay,
                           decoration: InputDecoration(
                             labelText: 'Thứ trong tuần *',
-                            prefixIcon: const Icon(Icons.calendar_today_rounded),
+                            prefixIcon: const Icon(
+                              Icons.calendar_today_rounded,
+                            ),
                             filled: true,
                             fillColor: ctx.surfaceMutedColor,
                             border: OutlineInputBorder(
@@ -705,13 +803,15 @@ class _ImageTimetableImportDialogState
                                           labelText: 'Tiết bắt đầu',
                                           hintText: 'VD: 1',
                                           prefixIcon: const Icon(
-                                              Icons.timer_outlined,
-                                              size: 20),
+                                            Icons.timer_outlined,
+                                            size: 20,
+                                          ),
                                           filled: true,
                                           fillColor: ctx.surfaceMutedColor,
                                           border: OutlineInputBorder(
-                                            borderRadius:
-                                                BorderRadius.circular(12),
+                                            borderRadius: BorderRadius.circular(
+                                              12,
+                                            ),
                                           ),
                                         ),
                                         onChanged: (_) {
@@ -722,8 +822,9 @@ class _ImageTimetableImportDialogState
                                                 endPeriodController.text,
                                               );
                                               if (m != null) {
-                                                startTime =
-                                                    _parseTime(m.startTime);
+                                                startTime = _parseTime(
+                                                  m.startTime,
+                                                );
                                                 endTime = _parseTime(m.endTime);
                                               }
                                             }
@@ -740,13 +841,15 @@ class _ImageTimetableImportDialogState
                                           labelText: 'Tiết kết thúc',
                                           hintText: 'VD: 4',
                                           prefixIcon: const Icon(
-                                              Icons.timer_outlined,
-                                              size: 20),
+                                            Icons.timer_outlined,
+                                            size: 20,
+                                          ),
                                           filled: true,
                                           fillColor: ctx.surfaceMutedColor,
                                           border: OutlineInputBorder(
-                                            borderRadius:
-                                                BorderRadius.circular(12),
+                                            borderRadius: BorderRadius.circular(
+                                              12,
+                                            ),
                                           ),
                                         ),
                                         onChanged: (_) {
@@ -757,8 +860,9 @@ class _ImageTimetableImportDialogState
                                                 endPeriodController.text,
                                               );
                                               if (m != null) {
-                                                startTime =
-                                                    _parseTime(m.startTime);
+                                                startTime = _parseTime(
+                                                  m.startTime,
+                                                );
                                                 endTime = _parseTime(m.endTime);
                                               }
                                             }
@@ -773,14 +877,19 @@ class _ImageTimetableImportDialogState
                                   const SizedBox(height: 8),
                                   Container(
                                     padding: const EdgeInsets.symmetric(
-                                        horizontal: 10, vertical: 8),
+                                      horizontal: 10,
+                                      vertical: 8,
+                                    ),
                                     decoration: BoxDecoration(
-                                      color: AppColors.primary
-                                          .withValues(alpha: 0.08),
+                                      color: AppColors.primary.withValues(
+                                        alpha: 0.08,
+                                      ),
                                       borderRadius: BorderRadius.circular(10),
                                       border: Border.all(
-                                          color: AppColors.primary
-                                              .withValues(alpha: 0.25)),
+                                        color: AppColors.primary.withValues(
+                                          alpha: 0.25,
+                                        ),
+                                      ),
                                     ),
                                     child: Row(
                                       children: [
@@ -804,16 +913,21 @@ class _ImageTimetableImportDialogState
                                           onTap: () {
                                             setDialogState(() {
                                               startTime = _parseTime(
-                                                  currentMapping.startTime);
+                                                currentMapping.startTime,
+                                              );
                                               endTime = _parseTime(
-                                                  currentMapping.endTime);
+                                                currentMapping.endTime,
+                                              );
                                             });
                                           },
-                                          borderRadius:
-                                              BorderRadius.circular(6),
+                                          borderRadius: BorderRadius.circular(
+                                            6,
+                                          ),
                                           child: Container(
                                             padding: const EdgeInsets.symmetric(
-                                                horizontal: 8, vertical: 4),
+                                              horizontal: 8,
+                                              vertical: 4,
+                                            ),
                                             decoration: BoxDecoration(
                                               color: AppColors.primary
                                                   .withValues(alpha: 0.12),
@@ -842,14 +956,19 @@ class _ImageTimetableImportDialogState
                                   const SizedBox(height: 8),
                                   Container(
                                     padding: const EdgeInsets.symmetric(
-                                        horizontal: 10, vertical: 6),
+                                      horizontal: 10,
+                                      vertical: 6,
+                                    ),
                                     decoration: BoxDecoration(
-                                      color:
-                                          AppColors.warning.withValues(alpha: 0.1),
+                                      color: AppColors.warning.withValues(
+                                        alpha: 0.1,
+                                      ),
                                       borderRadius: BorderRadius.circular(10),
                                       border: Border.all(
-                                          color: AppColors.warning
-                                              .withValues(alpha: 0.3)),
+                                        color: AppColors.warning.withValues(
+                                          alpha: 0.3,
+                                        ),
+                                      ),
                                     ),
                                     child: Row(
                                       children: [
@@ -881,9 +1000,10 @@ class _ImageTimetableImportDialogState
                                       child: Checkbox(
                                         value: autoSyncTimeWithPeriod,
                                         onChanged: (val) {
-                                          setDialogState(() =>
-                                              autoSyncTimeWithPeriod =
-                                                  val ?? true);
+                                          setDialogState(
+                                            () => autoSyncTimeWithPeriod =
+                                                val ?? true,
+                                          );
                                         },
                                       ),
                                     ),
@@ -920,25 +1040,32 @@ class _ImageTimetableImportDialogState
                                 borderRadius: BorderRadius.circular(12),
                                 child: Container(
                                   padding: const EdgeInsets.symmetric(
-                                      horizontal: 12, vertical: 14),
+                                    horizontal: 12,
+                                    vertical: 14,
+                                  ),
                                   decoration: BoxDecoration(
                                     color: ctx.surfaceMutedColor,
                                     borderRadius: BorderRadius.circular(12),
                                     border: Border.all(color: ctx.borderColor),
                                   ),
                                   child: Column(
-                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
                                     children: [
-                                      Text('Giờ bắt đầu *',
-                                          style: TextStyle(
-                                              fontSize: 11,
-                                              color: ctx.textSecondaryColor)),
+                                      Text(
+                                        'Giờ bắt đầu *',
+                                        style: TextStyle(
+                                          fontSize: 11,
+                                          color: ctx.textSecondaryColor,
+                                        ),
+                                      ),
                                       const SizedBox(height: 4),
                                       Text(
                                         _formatTime(startTime),
                                         style: const TextStyle(
-                                            fontSize: 15,
-                                            fontWeight: FontWeight.bold),
+                                          fontSize: 15,
+                                          fontWeight: FontWeight.bold,
+                                        ),
                                       ),
                                     ],
                                   ),
@@ -960,25 +1087,32 @@ class _ImageTimetableImportDialogState
                                 borderRadius: BorderRadius.circular(12),
                                 child: Container(
                                   padding: const EdgeInsets.symmetric(
-                                      horizontal: 12, vertical: 14),
+                                    horizontal: 12,
+                                    vertical: 14,
+                                  ),
                                   decoration: BoxDecoration(
                                     color: ctx.surfaceMutedColor,
                                     borderRadius: BorderRadius.circular(12),
                                     border: Border.all(color: ctx.borderColor),
                                   ),
                                   child: Column(
-                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
                                     children: [
-                                      Text('Giờ kết thúc *',
-                                          style: TextStyle(
-                                              fontSize: 11,
-                                              color: ctx.textSecondaryColor)),
+                                      Text(
+                                        'Giờ kết thúc *',
+                                        style: TextStyle(
+                                          fontSize: 11,
+                                          color: ctx.textSecondaryColor,
+                                        ),
+                                      ),
                                       const SizedBox(height: 4),
                                       Text(
                                         _formatTime(endTime),
                                         style: const TextStyle(
-                                            fontSize: 15,
-                                            fontWeight: FontWeight.bold),
+                                          fontSize: 15,
+                                          fontWeight: FontWeight.bold,
+                                        ),
                                       ),
                                     ],
                                   ),
@@ -1011,7 +1145,9 @@ class _ImageTimetableImportDialogState
                           decoration: InputDecoration(
                             labelText: 'Giảng viên',
                             hintText: 'Ví dụ: TS. Nguyễn Văn A',
-                            prefixIcon: const Icon(Icons.person_outline_rounded),
+                            prefixIcon: const Icon(
+                              Icons.person_outline_rounded,
+                            ),
                             filled: true,
                             fillColor: ctx.surfaceMutedColor,
                             border: OutlineInputBorder(
@@ -1052,10 +1188,12 @@ class _ImageTimetableImportDialogState
                     final startStr = _formatTime(startTime);
                     final endStr = _formatTime(endTime);
                     final subName = subjectController.text.trim();
-                    final sPeriod =
-                        int.tryParse(startPeriodController.text.trim());
-                    final ePeriod =
-                        int.tryParse(endPeriodController.text.trim());
+                    final sPeriod = int.tryParse(
+                      startPeriodController.text.trim(),
+                    );
+                    final ePeriod = int.tryParse(
+                      endPeriodController.text.trim(),
+                    );
                     final cDateStr = selectedDate != null
                         ? '${selectedDate!.year}-${selectedDate!.month.toString().padLeft(2, '0')}-${selectedDate!.day.toString().padLeft(2, '0')}'
                         : item?.classDate;
@@ -1149,8 +1287,9 @@ class _ImageTimetableImportDialogState
   // --- LƯU VÀO CƠ SỞ DỮ LIỆU ---
 
   Future<void> _saveAndImport() async {
-    final selectedItems =
-        _items.where((i) => i.isSelected && i.isValidForSave).toList();
+    final selectedItems = _items
+        .where((i) => i.isSelected && i.isValidForSave)
+        .toList();
 
     if (selectedItems.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -1193,14 +1332,32 @@ class _ImageTimetableImportDialogState
 
       // 2. Lưu theo chế độ đã chọn: Buổi học theo ngày (Occurrence) hoặc Lịch cố định (ClassSchedule)
       if (_saveAsOccurrence && widget.onImportOccurrences != null) {
+        final invalidForOcc = selectedItems
+            .where((i) => !i.isValidForOccurrenceSave)
+            .toList();
+        if (invalidForOcc.isNotEmpty) {
+          setState(() => _isProcessing = false);
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text(
+                'Có ${invalidForOcc.length} mục chưa có ngày hoặc giờ học hợp lệ. Vui lòng bổ sung ngày/giờ hoặc bỏ chọn trước khi lưu.',
+              ),
+              backgroundColor: AppColors.error,
+            ),
+          );
+          return;
+        }
+
         final List<ClassScheduleOccurrence> occurrencesToSave = [];
         for (final item in selectedItems) {
-          final targetSubId = item.matchedSubjectId ??
+          final targetSubId =
+              item.matchedSubjectId ??
               (widget.subjects.isNotEmpty
                   ? widget.subjects.first.id
                   : 'subj_default');
-          occurrencesToSave
-              .add(item.toOccurrence(targetSubjectId: targetSubId));
+          occurrencesToSave.add(
+            item.toOccurrence(targetSubjectId: targetSubId),
+          );
         }
 
         await widget.onImportOccurrences!(
@@ -1210,12 +1367,14 @@ class _ImageTimetableImportDialogState
       } else {
         final List<ClassSchedule> schedulesToSave = [];
         for (final item in selectedItems) {
-          final targetSubId = item.matchedSubjectId ??
+          final targetSubId =
+              item.matchedSubjectId ??
               (widget.subjects.isNotEmpty
                   ? widget.subjects.first.id
                   : 'subj_default');
-          schedulesToSave
-              .add(item.toClassSchedule(targetSubjectId: targetSubId));
+          schedulesToSave.add(
+            item.toClassSchedule(targetSubjectId: targetSubId),
+          );
         }
 
         await widget.onImport(
@@ -1226,6 +1385,16 @@ class _ImageTimetableImportDialogState
 
       if (!mounted) return;
       Navigator.of(context).pop();
+    } on StateError catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _isProcessing = false;
+        _ocrStatus = OcrEngineStatus.error;
+        _statusMessage = e.message;
+      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(e.message), backgroundColor: AppColors.error),
+      );
     } catch (e) {
       if (!mounted) return;
       setState(() {
@@ -1262,34 +1431,32 @@ class _ImageTimetableImportDialogState
   @override
   Widget build(BuildContext context) {
     final mediaQuery = MediaQuery.of(context);
-    final dialogHeight = mediaQuery.size.height * 0.88;
-    final validSelectedCount =
-        _items.where((i) => i.isSelected && i.isValidForSave).length;
+    final dialogHeight = mediaQuery.size.height * 0.94;
+    final validSelectedCount = _items
+        .where((i) => i.isSelected && i.isValidForSave)
+        .length;
 
     return Dialog(
       backgroundColor: context.surfaceColor,
-      insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 20),
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+      insetPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
       child: ConstrainedBox(
-        constraints: BoxConstraints(
-          maxWidth: 680,
-          maxHeight: dialogHeight,
-        ),
+        constraints: BoxConstraints(maxWidth: 680, maxHeight: dialogHeight),
         child: Padding(
-          padding: const EdgeInsets.all(20),
+          padding: const EdgeInsets.all(12),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               _buildHeader(context),
-              const Divider(height: 22),
+              const Divider(height: 16),
               Expanded(
                 child: _isProcessing
                     ? _buildLoadingState(context)
                     : _selectedImage == null
-                        ? _buildImageSelectionPrompt(context)
-                        : _buildMainContent(context),
+                    ? _buildImageSelectionPrompt(context)
+                    : _buildMainContent(context),
               ),
-              const SizedBox(height: 12),
+              const SizedBox(height: 8),
               _buildFooter(context, validSelectedCount),
             ],
           ),
@@ -1318,13 +1485,22 @@ class _ImageTimetableImportDialogState
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(
-                'Nhập thời khóa biểu từ ảnh',
-                style: TextStyle(
-                  fontSize: 17.5,
-                  fontWeight: FontWeight.bold,
-                  color: context.textPrimaryColor,
-                ),
+              Row(
+                children: [
+                  Flexible(
+                    child: Text(
+                      'Nhập thời khóa biểu từ ảnh',
+                      style: TextStyle(
+                        fontSize: 17.5,
+                        fontWeight: FontWeight.bold,
+                        color: context.textPrimaryColor,
+                      ),
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  _buildQuotaBadge(context),
+                ],
               ),
               const SizedBox(height: 2),
               Text(
@@ -1344,6 +1520,42 @@ class _ImageTimetableImportDialogState
           tooltip: 'Đóng',
         ),
       ],
+    );
+  }
+
+  Widget _buildQuotaBadge(BuildContext context) {
+    final remaining = _remainingDailyQuota ?? 2;
+    final isOut = remaining <= 0;
+    final badgeColor = isOut ? AppColors.error : AppColors.success;
+
+    return Tooltip(
+      message: isOut
+          ? 'Hôm nay bạn đã dùng hết lượt AI ($remaining/$_totalDailyLimit). Bạn vẫn có thể dùng ML Kit trên thiết bị không giới hạn.'
+          : 'Hôm nay bạn còn $remaining/$_totalDailyLimit lượt phân tích AI miễn phí.',
+      child: Container(
+        key: const ValueKey('gemini_quota_badge'),
+        padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+        decoration: BoxDecoration(
+          color: badgeColor.withValues(alpha: 0.12),
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: badgeColor.withValues(alpha: 0.3)),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(Icons.bolt_rounded, size: 13, color: badgeColor),
+            const SizedBox(width: 2),
+            Text(
+              'AI: $remaining/$_totalDailyLimit',
+              style: TextStyle(
+                fontSize: 11,
+                fontWeight: FontWeight.bold,
+                color: badgeColor,
+              ),
+            ),
+          ],
+        ),
+      ),
     );
   }
 
@@ -1379,11 +1591,14 @@ class _ImageTimetableImportDialogState
                 Expanded(
                   child: InkWell(
                     key: const ValueKey('capture_timetable_camera_button'),
-                    onTap: () => _pickImage(source: TimetableImageSource.camera),
+                    onTap: () =>
+                        _pickImage(source: TimetableImageSource.camera),
                     borderRadius: BorderRadius.circular(16),
                     child: Container(
                       padding: const EdgeInsets.symmetric(
-                          vertical: 28, horizontal: 16),
+                        vertical: 28,
+                        horizontal: 16,
+                      ),
                       decoration: BoxDecoration(
                         color: context.surfaceMutedColor,
                         borderRadius: BorderRadius.circular(16),
@@ -1435,11 +1650,14 @@ class _ImageTimetableImportDialogState
                 Expanded(
                   child: InkWell(
                     key: const ValueKey('pick_timetable_gallery_button'),
-                    onTap: () => _pickImage(source: TimetableImageSource.gallery),
+                    onTap: () =>
+                        _pickImage(source: TimetableImageSource.gallery),
                     borderRadius: BorderRadius.circular(16),
                     child: Container(
                       padding: const EdgeInsets.symmetric(
-                          vertical: 28, horizontal: 16),
+                        vertical: 28,
+                        horizontal: 16,
+                      ),
                       decoration: BoxDecoration(
                         color: context.surfaceMutedColor,
                         borderRadius: BorderRadius.circular(16),
@@ -1497,8 +1715,11 @@ class _ImageTimetableImportDialogState
               ),
               child: Row(
                 children: [
-                  const Icon(Icons.info_outline_rounded,
-                      size: 20, color: AppColors.primary),
+                  const Icon(
+                    Icons.info_outline_rounded,
+                    size: 20,
+                    color: AppColors.primary,
+                  ),
                   const SizedBox(width: 10),
                   Expanded(
                     child: Text(
@@ -1526,23 +1747,25 @@ class _ImageTimetableImportDialogState
       children: [
         // 1. Thanh hiển thị ảnh & nút đổi ảnh
         _buildImageBar(context),
-        const SizedBox(height: 10),
+        const SizedBox(height: 6),
 
         // 2. Banner trạng thái OCR
         _buildOcrStatusBanner(context),
-        const SizedBox(height: 8),
+        const SizedBox(height: 6),
 
         // Nút hành động OCR tương ứng với từng trạng thái
         if (_ocrStatus == OcrEngineStatus.idle)
           Padding(
-            padding: const EdgeInsets.symmetric(vertical: 4),
+            padding: const EdgeInsets.symmetric(vertical: 2),
             child: FilledButton.icon(
               key: const ValueKey('start_ocr_recognition_button'),
-              onPressed: () => _runRecognition(_selectedImage!),
-              icon: const Icon(Icons.document_scanner_rounded, size: 20),
+              onPressed: _isProcessing
+                  ? null
+                  : () => _runRecognition(_selectedImage!),
+              icon: const Icon(Icons.document_scanner_rounded, size: 18),
               label: const Text('Quét & Nhận diện thời khóa biểu'),
               style: FilledButton.styleFrom(
-                padding: const EdgeInsets.symmetric(vertical: 12),
+                padding: const EdgeInsets.symmetric(vertical: 10),
               ),
             ),
           )
@@ -1557,7 +1780,9 @@ class _ImageTimetableImportDialogState
                     Expanded(
                       child: OutlinedButton.icon(
                         key: const ValueKey('rescan_ocr_button'),
-                        onPressed: () => _runRecognition(_selectedImage!),
+                        onPressed: _isProcessing
+                            ? null
+                            : () => _runRecognition(_selectedImage!),
                         icon: const Icon(Icons.refresh_rounded, size: 18),
                         label: const Text('Thử lại với AI'),
                       ),
@@ -1567,7 +1792,10 @@ class _ImageTimetableImportDialogState
                       child: FilledButton.icon(
                         key: const ValueKey('try_another_image_button'),
                         onPressed: _showImageSourcePicker,
-                        icon: const Icon(Icons.photo_library_outlined, size: 18),
+                        icon: const Icon(
+                          Icons.photo_library_outlined,
+                          size: 18,
+                        ),
                         label: const Text('Thử ảnh khác'),
                       ),
                     ),
@@ -1605,17 +1833,23 @@ class _ImageTimetableImportDialogState
                 if (_ocrStatus == OcrEngineStatus.success)
                   TextButton.icon(
                     key: const ValueKey('rescan_ocr_button'),
-                    onPressed: () => _runRecognition(_selectedImage!),
+                    onPressed: _isProcessing
+                        ? null
+                        : () => _runRecognition(_selectedImage!),
                     icon: const Icon(Icons.refresh_rounded, size: 16),
-                    label:
-                        const Text('Quét lại', style: TextStyle(fontSize: 12)),
+                    label: const Text(
+                      'Quét lại',
+                      style: TextStyle(fontSize: 12),
+                    ),
                   ),
                 TextButton.icon(
                   key: const ValueKey('add_manual_schedule_from_image_button'),
                   onPressed: () => _openEditItemDialog(),
                   icon: const Icon(Icons.add_rounded, size: 18),
-                  label: const Text('Thêm buổi học',
-                      style: TextStyle(fontSize: 12.5)),
+                  label: const Text(
+                    'Thêm buổi học',
+                    style: TextStyle(fontSize: 12.5),
+                  ),
                 ),
               ],
             ),
@@ -1647,10 +1881,10 @@ class _ImageTimetableImportDialogState
   Widget _buildImageBar(BuildContext context) {
     final img = _selectedImage!;
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
       decoration: BoxDecoration(
         color: context.surfaceMutedColor,
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(10),
         border: Border.all(color: context.borderColor),
       ),
       child: Column(
@@ -1658,18 +1892,45 @@ class _ImageTimetableImportDialogState
         children: [
           Row(
             children: [
-              const Icon(Icons.image_outlined,
-                  size: 20, color: AppColors.primary),
+              ClipRRect(
+                borderRadius: BorderRadius.circular(6),
+                child: SizedBox(
+                  width: 36,
+                  height: 36,
+                  child: Image.memory(
+                    img.bytes,
+                    fit: BoxFit.cover,
+                    errorBuilder: (context, error, stackTrace) => const Icon(
+                      Icons.image_outlined,
+                      size: 20,
+                      color: AppColors.primary,
+                    ),
+                  ),
+                ),
+              ),
               const SizedBox(width: 8),
               Expanded(
-                child: Text(
-                  '${img.name} (${img.sizeInKb.toStringAsFixed(1)} KB)',
-                  style: TextStyle(
-                    fontSize: 13,
-                    fontWeight: FontWeight.bold,
-                    color: context.textPrimaryColor,
-                  ),
-                  overflow: TextOverflow.ellipsis,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      img.name,
+                      style: TextStyle(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.bold,
+                        color: context.textPrimaryColor,
+                      ),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    Text(
+                      '${img.sizeInKb.toStringAsFixed(1)} KB',
+                      style: TextStyle(
+                        fontSize: 11,
+                        color: context.textSecondaryColor,
+                      ),
+                    ),
+                  ],
                 ),
               ),
               IconButton(
@@ -1702,7 +1963,7 @@ class _ImageTimetableImportDialogState
             ClipRRect(
               borderRadius: BorderRadius.circular(8),
               child: Container(
-                height: 130,
+                height: 100,
                 color: Colors.black12,
                 child: Image.memory(
                   img.bytes,
@@ -1738,14 +1999,15 @@ class _ImageTimetableImportDialogState
         icon = Icons.photo_library_outlined;
         title = 'Ảnh đã sẵn sàng';
         desc =
-            'Nhấn nút "Quét & Nhận diện thời khóa biểu" để AI Gemini Vision phân tích tự động.';
+            'Ảnh đã sẵn sàng. Nhấn "Quét & Nhận diện thời khóa biểu" để AI phân tích.';
         break;
       case OcrEngineStatus.processing:
         bg = context.primaryContainerColor;
         fg = AppColors.primary;
         icon = Icons.sync_rounded;
         title = 'Đang phân tích thời khóa biểu...';
-        desc = _statusMessage ??
+        desc =
+            _statusMessage ??
             'Gemini Vision đang phân tích cấu trúc thời khóa biểu từ ảnh.';
         break;
       case OcrEngineStatus.unsupported:
@@ -1770,44 +2032,32 @@ class _ImageTimetableImportDialogState
         icon = Icons.check_circle_outline_rounded;
         title = 'Nhận diện thành công';
         desc =
-            _statusMessage ?? 'Vui lòng kiểm tra lại các mục bên dưới trước khi lưu.';
+            _statusMessage ??
+            'Vui lòng kiểm tra lại các mục bên dưới trước khi lưu.';
         break;
     }
 
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
       decoration: BoxDecoration(
         color: bg,
-        borderRadius: BorderRadius.circular(10),
+        borderRadius: BorderRadius.circular(8),
         border: Border.all(color: fg.withValues(alpha: 0.3)),
       ),
       child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Icon(icon, size: 20, color: fg),
-          const SizedBox(width: 10),
+          Icon(icon, size: 18, color: fg),
+          const SizedBox(width: 8),
           Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  title,
-                  style: TextStyle(
-                    fontSize: 12.5,
-                    fontWeight: FontWeight.bold,
-                    color: fg,
-                  ),
-                ),
-                const SizedBox(height: 2),
-                Text(
-                  desc,
-                  style: TextStyle(
-                    fontSize: 11.5,
-                    color: context.textPrimaryColor,
-                    height: 1.35,
-                  ),
-                ),
-              ],
+            child: Text(
+              desc.isNotEmpty ? desc : title,
+              style: TextStyle(
+                fontSize: 11.5,
+                fontWeight: FontWeight.w500,
+                color: fg,
+              ),
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
             ),
           ),
         ],
@@ -1816,40 +2066,50 @@ class _ImageTimetableImportDialogState
   }
 
   Widget _buildEmptySchedulePrompt(BuildContext context) {
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(20),
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Icon(Icons.calendar_month_outlined,
-                size: 38, color: context.textSecondaryColor),
-            const SizedBox(height: 10),
-            Text(
-              'Chưa có buổi học nào trong danh sách',
-              style: TextStyle(
-                fontSize: 13.5,
-                fontWeight: FontWeight.bold,
-                color: context.textPrimaryColor,
-              ),
-            ),
-            const SizedBox(height: 4),
-            Text(
-              'Nhấn "+ Thêm buổi học" ở trên để nhập các môn học nhìn thấy từ ảnh.',
-              textAlign: TextAlign.center,
-              style: TextStyle(
-                fontSize: 12,
+    return SingleChildScrollView(
+      physics: const BouncingScrollPhysics(),
+      child: Center(
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(
+                Icons.calendar_month_outlined,
+                size: 32,
                 color: context.textSecondaryColor,
               ),
-            ),
-          ],
+              const SizedBox(height: 8),
+              Text(
+                'Chưa có buổi học nào trong danh sách',
+                style: TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.bold,
+                  color: context.textPrimaryColor,
+                ),
+              ),
+              const SizedBox(height: 4),
+              Text(
+                'Nhấn "+ Thêm buổi học" ở trên để nhập các môn học nhìn thấy từ ảnh.',
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  fontSize: 11.5,
+                  color: context.textSecondaryColor,
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );
   }
 
   Widget _buildScheduleItemCard(
-      BuildContext context, ImportedScheduleItem item, int index) {
+    BuildContext context,
+    ImportedScheduleItem item,
+    int index,
+  ) {
     Color cardBorder = context.borderColor;
     if (item.hasError) {
       cardBorder = AppColors.error.withValues(alpha: 0.6);
@@ -1869,7 +2129,9 @@ class _ImageTimetableImportDialogState
         children: [
           Checkbox(
             value: item.isSelected && !item.hasError,
-            onChanged: item.hasError ? null : (_) => _toggleItemSelection(index),
+            onChanged: item.hasError
+                ? null
+                : (_) => _toggleItemSelection(index),
             visualDensity: VisualDensity.compact,
           ),
           const SizedBox(width: 4),
@@ -1881,7 +2143,9 @@ class _ImageTimetableImportDialogState
                   children: [
                     Container(
                       padding: const EdgeInsets.symmetric(
-                          horizontal: 6, vertical: 2),
+                        horizontal: 6,
+                        vertical: 2,
+                      ),
                       decoration: BoxDecoration(
                         color: context.primaryContainerColor,
                         borderRadius: BorderRadius.circular(4),
@@ -1915,8 +2179,11 @@ class _ImageTimetableImportDialogState
                       visualDensity: VisualDensity.compact,
                     ),
                     IconButton(
-                      icon: const Icon(Icons.delete_outline_rounded,
-                          size: 18, color: AppColors.error),
+                      icon: const Icon(
+                        Icons.delete_outline_rounded,
+                        size: 18,
+                        color: AppColors.error,
+                      ),
                       tooltip: 'Bỏ qua',
                       onPressed: () => _removeItem(index),
                       visualDensity: VisualDensity.compact,
@@ -1926,8 +2193,11 @@ class _ImageTimetableImportDialogState
                 const SizedBox(height: 4),
                 Row(
                   children: [
-                    Icon(Icons.access_time_rounded,
-                        size: 13, color: context.textSecondaryColor),
+                    Icon(
+                      Icons.access_time_rounded,
+                      size: 13,
+                      color: context.textSecondaryColor,
+                    ),
                     const SizedBox(width: 4),
                     Text(
                       item.timeRangeText,
@@ -1939,8 +2209,11 @@ class _ImageTimetableImportDialogState
                     ),
                     if (item.location.isNotEmpty) ...[
                       const SizedBox(width: 10),
-                      Icon(Icons.location_on_outlined,
-                          size: 13, color: context.textSecondaryColor),
+                      Icon(
+                        Icons.location_on_outlined,
+                        size: 13,
+                        color: context.textSecondaryColor,
+                      ),
                       const SizedBox(width: 3),
                       Expanded(
                         child: Text(
@@ -1959,8 +2232,11 @@ class _ImageTimetableImportDialogState
                   const SizedBox(height: 4),
                   Row(
                     children: [
-                      Icon(Icons.person_outline_rounded,
-                          size: 13, color: context.textSecondaryColor),
+                      Icon(
+                        Icons.person_outline_rounded,
+                        size: 13,
+                        color: context.textSecondaryColor,
+                      ),
                       const SizedBox(width: 4),
                       Text(
                         'GV: ${item.teacher}',
@@ -1984,7 +2260,9 @@ class _ImageTimetableImportDialogState
                       if (item.classDate != null)
                         Container(
                           padding: const EdgeInsets.symmetric(
-                              horizontal: 6, vertical: 2),
+                            horizontal: 6,
+                            vertical: 2,
+                          ),
                           decoration: BoxDecoration(
                             color: context.surfaceMutedColor,
                             borderRadius: BorderRadius.circular(4),
@@ -2002,7 +2280,9 @@ class _ImageTimetableImportDialogState
                       if (item.startPeriod != null && item.endPeriod != null)
                         Container(
                           padding: const EdgeInsets.symmetric(
-                              horizontal: 6, vertical: 2),
+                            horizontal: 6,
+                            vertical: 2,
+                          ),
                           decoration: BoxDecoration(
                             color: context.surfaceMutedColor,
                             borderRadius: BorderRadius.circular(4),
@@ -2022,7 +2302,9 @@ class _ImageTimetableImportDialogState
                       if (item.confidence != null)
                         Container(
                           padding: const EdgeInsets.symmetric(
-                              horizontal: 6, vertical: 2),
+                            horizontal: 6,
+                            vertical: 2,
+                          ),
                           decoration: BoxDecoration(
                             color: item.confidence! >= 0.8
                                 ? AppColors.success.withValues(alpha: 0.12)
@@ -2048,19 +2330,25 @@ class _ImageTimetableImportDialogState
                     item.reviewReason!.isNotEmpty) ...[
                   const SizedBox(height: 4),
                   Container(
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 6,
+                      vertical: 3,
+                    ),
                     decoration: BoxDecoration(
                       color: AppColors.warning.withValues(alpha: 0.15),
                       borderRadius: BorderRadius.circular(6),
                       border: Border.all(
-                          color: AppColors.warning.withValues(alpha: 0.4)),
+                        color: AppColors.warning.withValues(alpha: 0.4),
+                      ),
                     ),
                     child: Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        const Icon(Icons.info_outline_rounded,
-                            size: 13, color: AppColors.warning),
+                        const Icon(
+                          Icons.info_outline_rounded,
+                          size: 13,
+                          color: AppColors.warning,
+                        ),
                         const SizedBox(width: 4),
                         Expanded(
                           child: Text(
@@ -2187,8 +2475,9 @@ class _ImageTimetableImportDialogState
     final total = _items.length;
     final valid = _items.where((i) => i.isValidForSave).length;
     final error = _items.where((i) => i.hasError).length;
-    final conflict =
-        _items.where((i) => i.status == ImportItemStatus.warningOverlap).length;
+    final conflict = _items
+        .where((i) => i.status == ImportItemStatus.warningOverlap)
+        .length;
     final skipped = _items.where((i) => !i.isSelected).length;
 
     return SingleChildScrollView(
@@ -2265,18 +2554,24 @@ class _ImageTimetableImportDialogState
 
   Widget _buildFooter(BuildContext context, int validCount) {
     return Row(
+      mainAxisAlignment: MainAxisAlignment.end,
       children: [
         OutlinedButton(
           key: const ValueKey('cancel_image_import_button'),
           onPressed: _isProcessing ? null : () => Navigator.of(context).pop(),
           child: const Text('Hủy'),
         ),
-        const Spacer(),
-        FilledButton.icon(
-          key: const ValueKey('confirm_save_image_schedule_button'),
-          onPressed: validCount > 0 && !_isProcessing ? _saveAndImport : null,
-          icon: const Icon(Icons.check_rounded, size: 18),
-          label: Text('Lưu $validCount lịch học'),
+        const SizedBox(width: 8),
+        Flexible(
+          child: FilledButton.icon(
+            key: const ValueKey('confirm_save_image_schedule_button'),
+            onPressed: validCount > 0 && !_isProcessing ? _saveAndImport : null,
+            icon: const Icon(Icons.check_rounded, size: 18),
+            label: Text(
+              'Lưu $validCount lịch học',
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
         ),
       ],
     );

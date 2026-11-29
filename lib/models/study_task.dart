@@ -36,6 +36,15 @@ class StudyTask {
   /// Số phút nhắc trước hạn chót (mặc định 10 phút, hỗ trợ 5, 10, 15, 30, 0 phút).
   int reminderMinutes;
 
+  /// Ngày lên lịch cụ thể định dạng "YYYY-MM-DD" (Phase 7A).
+  String? scheduledDate;
+
+  /// Giờ bắt đầu lên lịch định dạng "HH:mm" (Phase 7A).
+  String? startTime;
+
+  /// Giờ kết thúc lên lịch định dạng "HH:mm" (Phase 7A).
+  String? endTime;
+
   StudyTask({
     required this.id,
     required this.title,
@@ -51,9 +60,21 @@ class StudyTask {
     this.actualMinutes,
     this.reminderEnabled = false,
     this.reminderMinutes = 10,
+    this.scheduledDate,
+    this.startTime,
+    this.endTime,
   }) : subjectId = (subjectId != null && subjectId.isNotEmpty)
            ? subjectId
            : _resolveSubjectIdFromName(subject);
+
+  /// Kiểm tra xem công việc đã được lên lịch học cụ thể với giờ bắt đầu và kết thúc hay chưa.
+  bool get hasScheduledTime =>
+      scheduledDate != null &&
+      scheduledDate!.trim().isNotEmpty &&
+      startTime != null &&
+      endTime != null &&
+      startTime!.trim().isNotEmpty &&
+      endTime!.trim().isNotEmpty;
 
   /// Kiểm tra xem công việc đã hoàn thành chưa.
   bool get isCompleted => status == TaskStatus.completed;
@@ -89,6 +110,9 @@ class StudyTask {
       'actual_minutes': actualMinutes,
       'reminder_enabled': reminderEnabled ? 1 : 0,
       'reminder_minutes': reminderMinutes,
+      'scheduled_date': scheduledDate ?? '',
+      'start_time': startTime ?? '',
+      'end_time': endTime ?? '',
     };
   }
 
@@ -97,6 +121,9 @@ class StudyTask {
     final subName = map['subject']?.toString() ?? 'Chung';
     final subId = map['subject_id']?.toString();
     final deadlineRaw = map['deadline']?.toString();
+    final scheduledDateRaw = map['scheduled_date']?.toString().trim();
+    final startTimeRaw = map['start_time']?.toString().trim();
+    final endTimeRaw = map['end_time']?.toString().trim();
 
     return StudyTask(
       id: map['id']?.toString() ?? '',
@@ -117,9 +144,18 @@ class StudyTask {
       ),
       reviewNotes: map['review_notes']?.toString(),
       actualMinutes: (map['actual_minutes'] as num?)?.toInt(),
-      reminderEnabled: map['reminder_enabled'] == 1 ||
-          map['reminder_enabled'] == true,
+      reminderEnabled:
+          map['reminder_enabled'] == 1 || map['reminder_enabled'] == true,
       reminderMinutes: (map['reminder_minutes'] as num?)?.toInt() ?? 10,
+      scheduledDate: (scheduledDateRaw != null && scheduledDateRaw.isNotEmpty)
+          ? scheduledDateRaw
+          : null,
+      startTime: (startTimeRaw != null && startTimeRaw.isNotEmpty)
+          ? startTimeRaw
+          : null,
+      endTime: (endTimeRaw != null && endTimeRaw.isNotEmpty)
+          ? endTimeRaw
+          : null,
     );
   }
 
@@ -188,6 +224,12 @@ class StudyTask {
     bool clearActualMinutes = false,
     bool? reminderEnabled,
     int? reminderMinutes,
+    String? scheduledDate,
+    bool clearScheduledDate = false,
+    String? startTime,
+    bool clearStartTime = false,
+    String? endTime,
+    bool clearEndTime = false,
   }) {
     return StudyTask(
       id: id ?? this.id,
@@ -208,6 +250,11 @@ class StudyTask {
           : (actualMinutes ?? this.actualMinutes),
       reminderEnabled: reminderEnabled ?? this.reminderEnabled,
       reminderMinutes: reminderMinutes ?? this.reminderMinutes,
+      scheduledDate: clearScheduledDate
+          ? null
+          : (scheduledDate ?? this.scheduledDate),
+      startTime: clearStartTime ? null : (startTime ?? this.startTime),
+      endTime: clearEndTime ? null : (endTime ?? this.endTime),
     );
   }
 }

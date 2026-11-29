@@ -9,7 +9,8 @@ import '../services/class_period_time_mapper.dart';
 @immutable
 class ClassScheduleOccurrence {
   final String id;
-  final String? scheduleId; // null = Buổi học riêng lẻ theo ngày; non-null = Ghi đè lịch cố định
+  final String?
+  scheduleId; // null = Buổi học riêng lẻ theo ngày; non-null = Ghi đè lịch cố định
   final String subjectId;
   final String subjectName;
   final String classDate; // Định dạng "YYYY-MM-DD"
@@ -74,7 +75,10 @@ class ClassScheduleOccurrence {
 
   /// Thời lượng học thực tế (phút) - Tự động loại bỏ thời gian nghỉ giải lao nếu có thông tin số tiết
   int get actualStudyMinutes {
-    final mapped = ClassPeriodTimeMapper.getActualStudyMinutes(startPeriod, endPeriod);
+    final mapped = ClassPeriodTimeMapper.getActualStudyMinutes(
+      startPeriod,
+      endPeriod,
+    );
     if (mapped != null) return mapped;
     return (endMinutesSinceMidnight - startMinutesSinceMidnight).clamp(0, 1440);
   }
@@ -180,8 +184,10 @@ class ClassScheduleOccurrence {
       notes: map['notes']?.toString() ?? '',
       status: map['status']?.toString() ?? 'scheduled',
       source: map['source']?.toString() ?? 'image_import',
-      createdAt: map['created_at']?.toString() ?? DateTime.now().toIso8601String(),
-      updatedAt: map['updated_at']?.toString() ?? DateTime.now().toIso8601String(),
+      createdAt:
+          map['created_at']?.toString() ?? DateTime.now().toIso8601String(),
+      updatedAt:
+          map['updated_at']?.toString() ?? DateTime.now().toIso8601String(),
     );
   }
 }

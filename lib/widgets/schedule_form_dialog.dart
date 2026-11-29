@@ -168,7 +168,8 @@ class _ScheduleFormDialogState extends State<ScheduleFormDialog> {
     if (!_formKey.currentState!.validate()) return;
 
     final schedule = ClassSchedule(
-      id: widget.initialSchedule?.id ??
+      id:
+          widget.initialSchedule?.id ??
           'sched_${DateTime.now().millisecondsSinceEpoch}',
       subjectId: _selectedSubjectId,
       subjectName: _selectedSubjectName,
@@ -290,11 +291,12 @@ class _ScheduleFormDialogState extends State<ScheduleFormDialog> {
 
                   // Chọn Môn học
                   DropdownButtonFormField<String>(
-                    initialValue: widget.subjects.any((s) => s.id == _selectedSubjectId)
+                    initialValue:
+                        widget.subjects.any((s) => s.id == _selectedSubjectId)
                         ? _selectedSubjectId
                         : (widget.subjects.isNotEmpty
-                            ? widget.subjects.first.id
-                            : null),
+                              ? widget.subjects.first.id
+                              : null),
                     decoration: const InputDecoration(
                       labelText: 'Môn học *',
                       prefixIcon: Icon(Icons.menu_book_rounded, size: 20),
@@ -364,7 +366,10 @@ class _ScheduleFormDialogState extends State<ScheduleFormDialog> {
                           child: InputDecorator(
                             decoration: const InputDecoration(
                               labelText: 'Giờ bắt đầu *',
-                              prefixIcon: Icon(Icons.access_time_rounded, size: 20),
+                              prefixIcon: Icon(
+                                Icons.access_time_rounded,
+                                size: 20,
+                              ),
                             ),
                             child: Text(
                               _formatTimeOfDay(_startTime),
@@ -384,8 +389,10 @@ class _ScheduleFormDialogState extends State<ScheduleFormDialog> {
                           child: InputDecorator(
                             decoration: const InputDecoration(
                               labelText: 'Giờ kết thúc *',
-                              prefixIcon:
-                                  Icon(Icons.schedule_rounded, size: 20),
+                              prefixIcon: Icon(
+                                Icons.schedule_rounded,
+                                size: 20,
+                              ),
                             ),
                             child: Text(
                               _formatTimeOfDay(_endTime),
@@ -450,7 +457,10 @@ class _ScheduleFormDialogState extends State<ScheduleFormDialog> {
                   // Tùy chọn lặp hàng tuần & Bật/tắt lịch
                   SwitchListTile(
                     contentPadding: EdgeInsets.zero,
-                    title: const Text('Lặp lại hàng tuần', style: TextStyle(fontSize: 14)),
+                    title: const Text(
+                      'Lặp lại hàng tuần',
+                      style: TextStyle(fontSize: 14),
+                    ),
                     subtitle: const Text(
                       'Tự động lên lịch báo thức cho các tuần tiếp theo',
                       style: TextStyle(fontSize: 11.5),
@@ -460,7 +470,10 @@ class _ScheduleFormDialogState extends State<ScheduleFormDialog> {
                   ),
                   SwitchListTile(
                     contentPadding: EdgeInsets.zero,
-                    title: const Text('Bật lịch học & báo thức', style: TextStyle(fontSize: 14)),
+                    title: const Text(
+                      'Bật lịch học & báo thức',
+                      style: TextStyle(fontSize: 14),
+                    ),
                     subtitle: const Text(
                       'Nhận thông báo và chuông báo trước giờ học',
                       style: TextStyle(fontSize: 11.5),

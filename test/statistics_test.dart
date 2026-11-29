@@ -486,8 +486,8 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        // Tiêu đề
-        expect(find.text('Thống kê học tập'), findsOneWidget);
+        // Tiêu đề & Nhóm trạng thái (Phase 7A.3: Bỏ tiêu đề trùng Thống kê học tập)
+        expect(find.text('Trạng thái danh mục công việc'), findsOneWidget);
         expect(find.text('7 ngày qua'), findsOneWidget);
         expect(find.text('30 ngày qua'), findsOneWidget);
         expect(find.text('Tất cả thời gian'), findsOneWidget);

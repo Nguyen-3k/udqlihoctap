@@ -117,7 +117,8 @@ class NotificationScheduler {
           final startHour = localStart.hour.toString().padLeft(2, '0');
           final startMin = localStart.minute.toString().padLeft(2, '0');
           final startTimeStr = '$startHour:$startMin';
-          final taskDetail = slot.taskTitle != null && slot.taskTitle!.isNotEmpty
+          final taskDetail =
+              slot.taskTitle != null && slot.taskTitle!.isNotEmpty
               ? ' (${slot.taskTitle})'
               : '';
           final body =

@@ -243,3 +243,353 @@ export function validateAndNormalizeAiResponse(raw: any): NormalizedTimetableRes
     },
   };
 }
+
+// ----------------------------------------------------------------------------
+// CHUẨN HÓA DỮ LIỆU LỊCH THI (PHASE 7B.1)
+// ----------------------------------------------------------------------------
+
+export interface NormalizedExamItem {
+  subjectName: string;
+  examDate: string;
+  startTime: string;
+  endTime?: string;
+  location?: string;
+  format?: string;
+  notes?: string;
+  needsReview: boolean;
+  reviewReasons: string[];
+}
+
+export interface NormalizedExamResult {
+  success: boolean;
+  message: string;
+  title?: string;
+  exams: NormalizedExamItem[];
+  warnings: string[];
+}
+
+export function validateAndNormalizeExamResponse(raw: any): NormalizedExamResult {
+  const warnings: string[] = Array.isArray(raw?.warnings)
+    ? raw.warnings.map((w: any) => String(w).trim()).filter(Boolean)
+    : [];
+
+  const rawExams = Array.isArray(raw?.exams) ? raw.exams : [];
+  const normalizedExams: NormalizedExamItem[] = [];
+
+  for (const item of rawExams) {
+    if (!item || typeof item !== "object") continue;
+
+    let subjectName = String(item.subjectName || item.subject || item.name || "").trim();
+    // Bỏ tiền tố mã môn / tên môn
+    subjectName = subjectName.replace(/^(HP|Học phần|Môn|Môn thi)[:\s-]*/i, "").trim();
+
+    if (!subjectName || PROHIBITED_SUBJECT_NAMES.has(subjectName.toLowerCase())) {
+      continue;
+    }
+
+    let examDate = String(item.examDate || item.date || "").trim();
+    // Chuẩn hóa định dạng DD/MM/YYYY sang YYYY-MM-DD
+    if (/^\d{1,2}[\/-]\d{1,2}[\/-]\d{4}$/.test(examDate)) {
+      const parts = examDate.split(/[\/-]/);
+      const d = parts[0].padStart(2, "0");
+      const m = parts[1].padStart(2, "0");
+      const y = parts[2];
+      examDate = `${y}-${m}-${d}`;
+    }
+
+    let startTime = String(item.startTime || item.start || "").trim();
+    // Chuẩn hóa 7h30 -> 07:30 hoặc 7:30 -> 07:30
+    startTime = startTime.replace(/h/i, ":");
+    if (/^\d{1}:\d{2}$/.test(startTime)) {
+      startTime = `0${startTime}`;
+    }
+
+    let endTime = String(item.endTime || item.end || "").trim();
+    endTime = endTime.replace(/h/i, ":");
+    if (/^\d{1}:\d{2}$/.test(endTime)) {
+      endTime = `0${endTime}`;
+    }
+
+    const location = String(item.location || item.room || "").trim();
+    const format = String(item.format || "").trim();
+    const notes = String(item.notes || "").trim();
+
+    const reviewReasons: string[] = Array.isArray(item.reviewReasons)
+      ? item.reviewReasons.map((r: any) => String(r).trim()).filter(Boolean)
+      : [];
+
+    let needsReview = item.needsReview === true;
+
+    if (!examDate || !/^\d{4}-\d{2}-\d{2}$/.test(examDate)) {
+      needsReview = true;
+      reviewReasons.push("Chưa có ngày thi cụ thể");
+    }
+
+    if (!startTime || !/^\d{2}:\d{2}$/.test(startTime)) {
+      needsReview = true;
+      reviewReasons.push("Chưa có giờ thi bắt đầu");
+    }
+
+    normalizedExams.push({
+      subjectName,
+      examDate,
+      startTime,
+      endTime: endTime || undefined,
+      location: location || undefined,
+      format: format || undefined,
+      notes: notes || undefined,
+      needsReview,
+      reviewReasons,
+    });
+  }
+
+  const success = normalizedExams.length > 0;
+  const message = success
+    ? `Đã nhận diện thành công ${normalizedExams.length} buổi thi.`
+    : "Không tìm thấy thông tin lịch thi nào trong hình ảnh.";
+
+  return {
+    success,
+    message,
+    title: raw?.title ? String(raw.title).trim() : undefined,
+    exams: normalizedExams,
+    warnings,
+  };
+}
+
+// ----------------------------------------------------------------------------
+// CHUẨN HÓA DANH SÁCH MÔN HỌC (PHASE 7B.1)
+// ----------------------------------------------------------------------------
+
+export interface NormalizedSubjectItem {
+  name: string;
+}
+
+export interface NormalizedSubjectResult {
+  success: boolean;
+  message: string;
+  title?: string;
+  subjects: NormalizedSubjectItem[];
+  warnings: string[];
+}
+
+export function validateAndNormalizeSubjectResponse(raw: any): NormalizedSubjectResult {
+  const warnings: string[] = Array.isArray(raw?.warnings)
+    ? raw.warnings.map((w: any) => String(w).trim()).filter(Boolean)
+    : [];
+
+  const rawSubjects = Array.isArray(raw?.subjects) ? raw.subjects : [];
+  const normalizedSubjects: NormalizedSubjectItem[] = [];
+  const seen = new Set<string>();
+
+  for (const item of rawSubjects) {
+    let name = "";
+    if (typeof item === "string") {
+      name = item.trim();
+    } else if (item && typeof item === "object") {
+      name = String(item.name || item.subjectName || item.subject || "").trim();
+    }
+
+    // Lược bỏ số thứ tự đầu dòng (ví dụ: "1. Giải tích 1" -> "Giải tích 1")
+    name = name.replace(/^\d+[\.\-\)]\s*/, "").trim();
+
+    // Lược bỏ tiền tố "Môn:", "HP:"
+    name = name.replace(/^(HP|Học phần|Môn)[:\s-]*/i, "").trim();
+
+    const lower = name.toLowerCase();
+    if (!name || name.length < 2 || PROHIBITED_SUBJECT_NAMES.has(lower) || seen.has(lower)) {
+      continue;
+    }
+
+    seen.add(lower);
+    normalizedSubjects.push({ name });
+  }
+
+  const success = normalizedSubjects.length > 0;
+  const message = success
+    ? `Đã nhận diện thành công ${normalizedSubjects.length} môn học.`
+    : "Không tìm thấy danh sách môn học trong hình ảnh.";
+
+  return {
+    success,
+    message,
+    title: raw?.title ? String(raw.title).trim() : undefined,
+    subjects: normalizedSubjects,
+    warnings,
+  };
+}
+
+// ----------------------------------------------------------------------------
+// CHUẨN HÓA KẾ HOẠCH ÔN THI (PHASE 7C)
+// ----------------------------------------------------------------------------
+
+export interface NormalizedProposedSession {
+  slotId: string;
+  subjectId: string;
+  subjectName: string;
+  sessionNumber: number;
+  title: string;
+  content: string;
+  date: string;
+  startTime: string;
+  endTime: string;
+  estimatedMinutes: number;
+  notes?: string;
+}
+
+export interface NormalizedUnfulfilledRequest {
+  subjectName: string;
+  requestedSessions: number;
+  scheduledSessions: number;
+  reason: string;
+}
+
+export interface NormalizedStudyPlanResult {
+  success: boolean;
+  message: string;
+  planName: string;
+  overview: string;
+  sessions: NormalizedProposedSession[];
+  unfulfilledRequests: NormalizedUnfulfilledRequest[];
+  warnings: string[];
+}
+
+export function validateAndNormalizeStudyPlanResponse(
+  raw: any,
+  availableSlots?: Array<{ slotId: string; date: string; startTime: string; endTime: string }>
+): NormalizedStudyPlanResult {
+  const warnings: string[] = Array.isArray(raw?.warnings)
+    ? raw.warnings.map((w: any) => String(w).trim()).filter(Boolean)
+    : [];
+
+  const rawSessions = Array.isArray(raw?.sessions) ? raw.sessions : [];
+  const normalizedSessions: NormalizedProposedSession[] = [];
+  const usedSlotIds = new Set<string>();
+
+  // Bản đồ slot hợp lệ để đối soát nhanh nếu availableSlots được cung cấp
+  const validSlotMap = new Map<string, { date: string; startTime: string; endTime: string }>();
+  if (Array.isArray(availableSlots)) {
+    for (const s of availableSlots) {
+      if (s?.slotId) {
+        validSlotMap.set(s.slotId, {
+          date: String(s.date || "").trim(),
+          startTime: String(s.startTime || "").trim(),
+          endTime: String(s.endTime || "").trim(),
+        });
+      }
+    }
+  }
+
+  for (const item of rawSessions) {
+    if (!item || typeof item !== "object") continue;
+
+    const slotId = String(item.slotId || "").trim();
+    const subjectId = String(item.subjectId || "").trim();
+    const subjectName = String(item.subjectName || "").trim();
+    const sessionNumber = Number(item.sessionNumber) || (normalizedSessions.length + 1);
+    let title = String(item.title || "").trim();
+    let content = String(item.content || "").trim();
+    let date = String(item.date || "").trim();
+    let startTime = String(item.startTime || "").trim();
+    let endTime = String(item.endTime || "").trim();
+    const notes = String(item.notes || "").trim();
+
+    // Chuẩn hóa định dạng thời gian
+    startTime = startTime.replace(/h/i, ":");
+    if (/^\d{1}:\d{2}$/.test(startTime)) startTime = `0${startTime}`;
+    endTime = endTime.replace(/h/i, ":");
+    if (/^\d{1}:\d{2}$/.test(endTime)) endTime = `0${endTime}`;
+
+    // Nếu slotId nằm trong danh sách slot hợp lệ, ưu tiên dữ liệu từ slot hợp lệ để đảm bảo an toàn tuyệt đối
+    if (validSlotMap.has(slotId)) {
+      const canonicalSlot = validSlotMap.get(slotId)!;
+      if (canonicalSlot.date) date = canonicalSlot.date;
+      if (canonicalSlot.startTime) startTime = canonicalSlot.startTime;
+      if (canonicalSlot.endTime) endTime = canonicalSlot.endTime;
+    }
+
+    // Kiểm tra định dạng ngày và giờ
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !/^\d{2}:\d{2}$/.test(startTime) || !/^\d{2}:\d{2}$/.test(endTime)) {
+      warnings.push(`Buổi ôn "${title || subjectName}" bị loại bỏ do định dạng ngày/giờ không hợp lệ (${date} ${startTime}-${endTime}).`);
+      continue;
+    }
+
+    // Chống trùng slotId trong cùng một kế hoạch
+    if (slotId && usedSlotIds.has(slotId)) {
+      warnings.push(`Khung giờ "${slotId}" bị gán trùng cho nhiều buổi học. Chỉ giữ buổi đầu tiên.`);
+      continue;
+    }
+    if (slotId) {
+      usedSlotIds.add(slotId);
+    }
+
+    // Tính thời lượng phút dự kiến
+    let estimatedMinutes = Number(item.estimatedMinutes) || 0;
+    if (estimatedMinutes <= 0) {
+      const sParts = startTime.split(":");
+      const eParts = endTime.split(":");
+      const sMin = Number(sParts[0]) * 60 + Number(sParts[1]);
+      const eMin = Number(eParts[0]) * 60 + Number(eParts[1]);
+      estimatedMinutes = eMin > sMin ? eMin - sMin : 90;
+    }
+
+    if (!title) {
+      title = `Buổi ${sessionNumber}: Ôn tập ${subjectName}`;
+    }
+    if (!content) {
+      content = `Ôn tập kiến thức trọng tâm môn ${subjectName}`;
+    }
+
+    normalizedSessions.push({
+      slotId: slotId || `slot_${date}_${startTime.replace(":", "")}`,
+      subjectId: subjectId || "subj_general",
+      subjectName: subjectName || "Môn học",
+      sessionNumber,
+      title,
+      content,
+      date,
+      startTime,
+      endTime,
+      estimatedMinutes,
+      notes: notes || undefined,
+    });
+  }
+
+  // Sắp xếp các buổi theo ngày rồi đến giờ bắt đầu
+  normalizedSessions.sort((a, b) => {
+    const dComp = a.date.localeCompare(b.date);
+    if (dComp !== 0) return dComp;
+    return a.startTime.localeCompare(b.startTime);
+  });
+
+  // Chuẩn hóa unfulfilledRequests
+  const rawUnfulfilled = Array.isArray(raw?.unfulfilledRequests) ? raw.unfulfilledRequests : [];
+  const normalizedUnfulfilled: NormalizedUnfulfilledRequest[] = [];
+  for (const item of rawUnfulfilled) {
+    if (!item || typeof item !== "object") continue;
+    const subName = String(item.subjectName || "").trim();
+    if (!subName) continue;
+    normalizedUnfulfilled.push({
+      subjectName: subName,
+      requestedSessions: Number(item.requestedSessions) || 0,
+      scheduledSessions: Number(item.scheduledSessions) || 0,
+      reason: String(item.reason || "Không đủ khung giờ trống trước ngày thi.").trim(),
+    });
+  }
+
+  const success = normalizedSessions.length > 0;
+  const message = success
+    ? `Đã đề xuất thành công ${normalizedSessions.length} buổi ôn tập.`
+    : "Không thể xếp được buổi ôn thi nào. Vui lòng kiểm tra lại khung giờ trống.";
+
+  return {
+    success,
+    message,
+    planName: raw?.planName ? String(raw.planName).trim() : "Kế hoạch ôn thi",
+    overview: raw?.overview ? String(raw.overview).trim() : "Kế hoạch ôn tập phân bổ theo các khung giờ trống khả dụng.",
+    sessions: normalizedSessions,
+    unfulfilledRequests: normalizedUnfulfilled,
+    warnings,
+  };
+}
+

@@ -104,7 +104,8 @@ class _FakeNotificationService implements NotificationService {
   }
 
   @override
-  Future<List<int>> getPendingNotificationIds() async => scheduled.keys.toList();
+  Future<List<int>> getPendingNotificationIds() async =>
+      scheduled.keys.toList();
 }
 
 class _FakePermissionService implements NotificationPermissionService {
@@ -121,8 +122,7 @@ class _FakePermissionService implements NotificationPermissionService {
       status.notificationsGranted;
 
   @override
-  Future<bool> requestExactAlarmPermission() async =>
-      status.exactAlarmsGranted;
+  Future<bool> requestExactAlarmPermission() async => status.exactAlarmsGranted;
 
   @override
   Future<bool> openSystemNotificationSettings() async => true;
@@ -197,7 +197,10 @@ class _FakeAudioGateway extends AudioPlaybackGateway {
   @override
   Future<void> stopPreview() async {}
   @override
-  Future<void> playOneShotCue(String soundId, {required SoundGroup group}) async {}
+  Future<void> playOneShotCue(
+    String soundId, {
+    required SoundGroup group,
+  }) async {}
   @override
   Future<void> startAlarmLoop(String soundId) async {}
   @override
@@ -217,7 +220,9 @@ void main() {
 
   setUp(() {
     WebScheduleStorage.clearSchedules();
-    clock = FakeTimerClock(DateTime.utc(2026, 11, 16, 7, 0)); // Thứ Hai 07:00 UTC
+    clock = FakeTimerClock(
+      DateTime.utc(2026, 11, 16, 7, 0),
+    ); // Thứ Hai 07:00 UTC
     notifService = _FakeNotificationService();
     permService = _FakePermissionService();
     alarmBridge = _FakeAlarmPlatformBridge();
@@ -567,7 +572,9 @@ void main() {
         await coordinator.initialize();
 
         // 1. Báo thức deadline được lên lịch thành công lúc 19:50 (trước deadline 10 phút)
-        final expectedTriggerUtc = deadline.subtract(const Duration(minutes: 10));
+        final expectedTriggerUtc = deadline.subtract(
+          const Duration(minutes: 10),
+        );
         final taskAlarmKey = 'task_deadline:task_essay';
 
         expect(alarmBridge.osScheduled.containsKey(taskAlarmKey), isTrue);
@@ -575,7 +582,10 @@ void main() {
         expect(alarmRecord.scheduledAtUtc, expectedTriggerUtc);
         expect(alarmRecord.title, 'Hạn chót: Nộp bài tiểu luận');
         expect(alarmRecord.taskTitle, contains('Lập trình Web'));
-        expect(alarmRecord.taskTitle, contains('Còn 10 phút tới hạn hoàn thành'));
+        expect(
+          alarmRecord.taskTitle,
+          contains('Còn 10 phút tới hạn hoàn thành'),
+        );
         expect(alarmRecord.soundId, 'alarm_school_bell');
 
         // 2. Chống tạo báo thức trùng: gọi lại scheduleTaskDeadline không nhân đôi ID
@@ -660,7 +670,9 @@ void main() {
       expect(schedulesTable, isNotEmpty);
 
       // Kiểm tra cột reminder_enabled và reminder_minutes đã được thêm vào study_tasks
-      final tasksCols = await db.rawQuery('PRAGMA table_info(${DatabaseHelper.tableTasks})');
+      final tasksCols = await db.rawQuery(
+        'PRAGMA table_info(${DatabaseHelper.tableTasks})',
+      );
       expect(tasksCols.any((c) => c['name'] == 'reminder_enabled'), isTrue);
       expect(tasksCols.any((c) => c['name'] == 'reminder_minutes'), isTrue);
 
@@ -676,68 +688,71 @@ void main() {
       DatabaseHelper.instance.setDatabaseForTesting(null);
     });
 
-    test('Bản sao lưu cũ (Format v1 không có schedules) vẫn khôi phục bình thường', () async {
-      final taskRepo = TaskRepository(useWebPreview: true);
-      final subjRepo = SubjectRepository(useWebPreview: true);
-      final profileRepo = ProfileRepository(useWebPreview: true);
-      final schedRepo = ScheduleRepository(useWebPreview: true);
+    test(
+      'Bản sao lưu cũ (Format v1 không có schedules) vẫn khôi phục bình thường',
+      () async {
+        final taskRepo = TaskRepository(useWebPreview: true);
+        final subjRepo = SubjectRepository(useWebPreview: true);
+        final profileRepo = ProfileRepository(useWebPreview: true);
+        final schedRepo = ScheduleRepository(useWebPreview: true);
 
-      final backupService = BackupService(
-        taskRepository: taskRepo,
-        subjectRepository: subjRepo,
-        profileRepository: profileRepo,
-        scheduleRepository: schedRepo,
-      );
+        final backupService = BackupService(
+          taskRepository: taskRepo,
+          subjectRepository: subjRepo,
+          profileRepository: profileRepo,
+          scheduleRepository: schedRepo,
+        );
 
-      // Giả lập JSON bản sao lưu v1 cũ (hoàn toàn không có trường 'schedules')
-      final oldBackupMap = {
-        'app': 'ExamPilot',
-        'formatVersion': 1,
-        'appVersion': '1.0.0',
-        'createdAt': DateTime.now().toIso8601String(),
-        'metadata': {
-          'totalSubjects': 1,
-          'totalTasks': 1,
-          'totalActivities': 0,
-        },
-        'data': {
-          'profile': {'name': 'Sinh viên v1'},
-          'subjects': [
-            {
-              'id': 'subj_old',
-              'name': 'Môn học v1',
-              'description': 'Mô tả v1',
-              'icon_code': 1,
-              'color_value': 0xFF3B5BDB,
-            }
-          ],
-          'tasks': [
-            {
-              'id': 'task_old',
-              'title': 'Bài tập v1',
-              'subject_id': 'subj_old',
-              'subject': 'Môn học v1',
-              'deadline': '2026-11-25T15:00:00.000',
-              'estimated_minutes': 30,
-              'priority': 'high',
-              'status': 'todo',
-            }
-          ],
-          'activities': <Map<String, dynamic>>[],
-        },
-      };
+        // Giả lập JSON bản sao lưu v1 cũ (hoàn toàn không có trường 'schedules')
+        final oldBackupMap = {
+          'app': 'ExamPilot',
+          'formatVersion': 1,
+          'appVersion': '1.0.0',
+          'createdAt': DateTime.now().toIso8601String(),
+          'metadata': {
+            'totalSubjects': 1,
+            'totalTasks': 1,
+            'totalActivities': 0,
+          },
+          'data': {
+            'profile': {'name': 'Sinh viên v1'},
+            'subjects': [
+              {
+                'id': 'subj_old',
+                'name': 'Môn học v1',
+                'description': 'Mô tả v1',
+                'icon_code': 1,
+                'color_value': 0xFF3B5BDB,
+              },
+            ],
+            'tasks': [
+              {
+                'id': 'task_old',
+                'title': 'Bài tập v1',
+                'subject_id': 'subj_old',
+                'subject': 'Môn học v1',
+                'deadline': '2026-11-25T15:00:00.000',
+                'estimated_minutes': 30,
+                'priority': 'high',
+                'status': 'todo',
+              },
+            ],
+            'activities': <Map<String, dynamic>>[],
+          },
+        };
 
-      // Xác thực hợp lệ
-      final val = backupService.validateBackupJson(jsonEncode(oldBackupMap));
-      expect(val.isValid, isTrue);
+        // Xác thực hợp lệ
+        final val = backupService.validateBackupJson(jsonEncode(oldBackupMap));
+        expect(val.isValid, isTrue);
 
-      // Khôi phục thành công
-      await backupService.restoreBackup(oldBackupMap);
-      final restoredTasks = await taskRepo.getAllTasks();
-      expect(restoredTasks.any((t) => t.id == 'task_old'), isTrue);
-      final restoredSchedules = await schedRepo.getAllSchedules();
-      expect(restoredSchedules, isEmpty); // không lỗi, schedules rỗng sạch sẽ
-    });
+        // Khôi phục thành công
+        await backupService.restoreBackup(oldBackupMap);
+        final restoredTasks = await taskRepo.getAllTasks();
+        expect(restoredTasks.any((t) => t.id == 'task_old'), isTrue);
+        final restoredSchedules = await schedRepo.getAllSchedules();
+        expect(restoredSchedules, isEmpty); // không lỗi, schedules rỗng sạch sẽ
+      },
+    );
 
     test('Bản sao lưu mới kèm schedules tạo và khôi phục toàn vẹn', () async {
       final taskRepo = TaskRepository(useWebPreview: true);

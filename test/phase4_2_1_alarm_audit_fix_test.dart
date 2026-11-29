@@ -42,7 +42,8 @@ class _MockPlatformBridge implements AlarmPlatformBridge {
   Future<void> cancelAllAlarms() async {}
 
   @override
-  Future<({String action, String? alarmKey})?> consumePendingLaunchAction() async => null;
+  Future<({String action, String? alarmKey})?>
+  consumePendingLaunchAction() async => null;
 
   @override
   void dispose() {}
@@ -73,7 +74,10 @@ class _MockAudioGateway extends ChangeNotifier implements AudioPlaybackGateway {
   bool get isPreviewPlaying => false;
 
   @override
-  Future<void> playOneShotCue(String soundId, {required SoundGroup group}) async {}
+  Future<void> playOneShotCue(
+    String soundId, {
+    required SoundGroup group,
+  }) async {}
   @override
   Future<void> playPreview(String soundId, {required SoundGroup group}) async {}
   @override
@@ -95,7 +99,9 @@ class _MockNotificationService implements NotificationService {
   @override
   Future<void> cancelAll() async {}
   @override
-  Future<void> initialize({void Function(String? payload, String? actionId)? onResponse}) async {}
+  Future<void> initialize({
+    void Function(String? payload, String? actionId)? onResponse,
+  }) async {}
   @override
   Future<List<int>> getPendingNotificationIds() async => const [];
   @override
@@ -120,7 +126,10 @@ class _MockNotificationService implements NotificationService {
     String? payload,
     bool allowExact = true,
   }) async {
-    return const NotificationDispatchResult(succeeded: true, usedExactSchedule: true);
+    return const NotificationDispatchResult(
+      succeeded: true,
+      usedExactSchedule: true,
+    );
   }
 }
 
@@ -141,251 +150,307 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   group('Phase 4.2.1 – Android Alarm Audit & Fix Verification', () {
-    test('1. AlarmRecord native map serialization retains all critical alarm metadata', () {
-      final scheduledUtc = DateTime.utc(2026, 11, 13, 15, 30, 0);
-      final snoozedUtc = DateTime.utc(2026, 11, 13, 15, 35, 0);
-      final updatedUtc = DateTime.utc(2026, 11, 13, 15, 30, 5);
-      final ackUtc = DateTime.utc(2026, 11, 13, 15, 30, 10);
+    test(
+      '1. AlarmRecord native map serialization retains all critical alarm metadata',
+      () {
+        final scheduledUtc = DateTime.utc(2026, 11, 13, 15, 30, 0);
+        final snoozedUtc = DateTime.utc(2026, 11, 13, 15, 35, 0);
+        final updatedUtc = DateTime.utc(2026, 11, 13, 15, 30, 5);
+        final ackUtc = DateTime.utc(2026, 11, 13, 15, 30, 10);
 
-      final record = AlarmRecord(
-        alarmKey: 'slot:slot_test_100',
-        alarmId: 900123,
-        scheduledSessionId: 'slot_test_100',
-        subjectId: 'sub_math',
-        title: 'Giải tích nâng cao',
-        taskTitle: 'Luyện tập vi phân',
-        soundId: 'alarm_school_bell',
-        status: AlarmStatus.snoozed,
-        snoozeCount: 1,
-        scheduledAtUtc: scheduledUtc,
-        snoozedUntilUtc: snoozedUtc,
-        updatedAtUtc: updatedUtc,
-        acknowledgedAtUtc: ackUtc,
-      );
+        final record = AlarmRecord(
+          alarmKey: 'slot:slot_test_100',
+          alarmId: 900123,
+          scheduledSessionId: 'slot_test_100',
+          subjectId: 'sub_math',
+          title: 'Giải tích nâng cao',
+          taskTitle: 'Luyện tập vi phân',
+          soundId: 'alarm_school_bell',
+          status: AlarmStatus.snoozed,
+          snoozeCount: 1,
+          scheduledAtUtc: scheduledUtc,
+          snoozedUntilUtc: snoozedUtc,
+          updatedAtUtc: updatedUtc,
+          acknowledgedAtUtc: ackUtc,
+        );
 
-      final map = record.toNativeMap();
+        final map = record.toNativeMap();
 
-      expect(map['alarmKey'], equals('slot:slot_test_100'));
-      expect(map['alarmId'], equals(900123));
-      expect(map['title'], equals('Giải tích nâng cao'));
-      expect(map['taskTitle'], equals('Luyện tập vi phân'));
-      expect(map['soundId'], equals('alarm_school_bell'));
-      expect(map['status'], equals('snoozed'));
-      expect(map['snoozeCount'], equals(1));
-      expect(map['scheduledAtMillis'], equals(scheduledUtc.millisecondsSinceEpoch));
-      expect(map['snoozedUntilMillis'], equals(snoozedUtc.millisecondsSinceEpoch));
-      expect(map['updatedAtMillis'], equals(updatedUtc.millisecondsSinceEpoch));
-      expect(map['acknowledgedAtMillis'], equals(ackUtc.millisecondsSinceEpoch));
+        expect(map['alarmKey'], equals('slot:slot_test_100'));
+        expect(map['alarmId'], equals(900123));
+        expect(map['title'], equals('Giải tích nâng cao'));
+        expect(map['taskTitle'], equals('Luyện tập vi phân'));
+        expect(map['soundId'], equals('alarm_school_bell'));
+        expect(map['status'], equals('snoozed'));
+        expect(map['snoozeCount'], equals(1));
+        expect(
+          map['scheduledAtMillis'],
+          equals(scheduledUtc.millisecondsSinceEpoch),
+        );
+        expect(
+          map['snoozedUntilMillis'],
+          equals(snoozedUtc.millisecondsSinceEpoch),
+        );
+        expect(
+          map['updatedAtMillis'],
+          equals(updatedUtc.millisecondsSinceEpoch),
+        );
+        expect(
+          map['acknowledgedAtMillis'],
+          equals(ackUtc.millisecondsSinceEpoch),
+        );
 
-      // Reconstruct from native map
-      final reconstructed = AlarmRecord.fromNativeMap(map, fallback: record);
-      expect(reconstructed.alarmKey, equals(record.alarmKey));
-      expect(reconstructed.alarmId, equals(record.alarmId));
-      expect(reconstructed.title, equals(record.title));
-      expect(reconstructed.taskTitle, equals(record.taskTitle));
-      expect(reconstructed.soundId, equals(record.soundId));
-      expect(reconstructed.status, equals(AlarmStatus.snoozed));
-      expect(reconstructed.snoozeCount, equals(1));
-      expect(reconstructed.scheduledAtUtc, equals(scheduledUtc));
-      expect(reconstructed.snoozedUntilUtc, equals(snoozedUtc));
-      expect(reconstructed.effectiveTriggerAtUtc, equals(snoozedUtc));
-    });
+        // Reconstruct from native map
+        final reconstructed = AlarmRecord.fromNativeMap(map, fallback: record);
+        expect(reconstructed.alarmKey, equals(record.alarmKey));
+        expect(reconstructed.alarmId, equals(record.alarmId));
+        expect(reconstructed.title, equals(record.title));
+        expect(reconstructed.taskTitle, equals(record.taskTitle));
+        expect(reconstructed.soundId, equals(record.soundId));
+        expect(reconstructed.status, equals(AlarmStatus.snoozed));
+        expect(reconstructed.snoozeCount, equals(1));
+        expect(reconstructed.scheduledAtUtc, equals(scheduledUtc));
+        expect(reconstructed.snoozedUntilUtc, equals(snoozedUtc));
+        expect(reconstructed.effectiveTriggerAtUtc, equals(snoozedUtc));
+      },
+    );
 
-    test('2. StudyNotificationCoordinator.scheduleTestAlarm schedules exact slot +10s', () async {
-      final nowUtc = DateTime.utc(2026, 11, 13, 8, 0, 0);
-      final clock = _FixedClock(nowUtc);
-      final bridge = _MockPlatformBridge();
-      final store = LocalAlarmStore(useMemoryOnly: true);
-      final audioGateway = _MockAudioGateway();
-      final alarmManager = AlarmStateManager(
-        store: store,
-        platformBridge: bridge,
-        audioGateway: audioGateway,
-        clock: clock,
-      );
+    test(
+      '2. StudyNotificationCoordinator.scheduleTestAlarm schedules exact slot +10s',
+      () async {
+        final nowUtc = DateTime.utc(2026, 11, 13, 8, 0, 0);
+        final clock = _FixedClock(nowUtc);
+        final bridge = _MockPlatformBridge();
+        final store = LocalAlarmStore(useMemoryOnly: true);
+        final audioGateway = _MockAudioGateway();
+        final alarmManager = AlarmStateManager(
+          store: store,
+          platformBridge: bridge,
+          audioGateway: audioGateway,
+          clock: clock,
+        );
 
-      final coordinator = StudyNotificationCoordinator(
-        initialProfile: const UserProfile(
-          notifyAlarmOnTime: true,
-          alarmSoundId: 'alarm_school_bell',
-        ),
-        notificationService: _MockNotificationService(),
-        alarmStateManager: alarmManager,
-        clock: clock,
-      );
+        final coordinator = StudyNotificationCoordinator(
+          initialProfile: const UserProfile(
+            notifyAlarmOnTime: true,
+            alarmSoundId: 'alarm_school_bell',
+          ),
+          notificationService: _MockNotificationService(),
+          alarmStateManager: alarmManager,
+          clock: clock,
+        );
 
-      final exact = await coordinator.scheduleTestAlarm(
-        duration: const Duration(seconds: 10),
-      );
+        final exact = await coordinator.scheduleTestAlarm(
+          duration: const Duration(seconds: 10),
+        );
 
-      expect(exact, isTrue);
-      expect(bridge.scheduled.length, equals(1));
-      final testAlarm = bridge.scheduled.first;
-      expect(testAlarm.alarmKey, startsWith('slot:test_alarm_'));
-      expect(testAlarm.title, equals('Báo thức thử nghiệm ExamPilot'));
-      expect(testAlarm.soundId, equals('alarm_school_bell'));
-      expect(testAlarm.scheduledAtUtc, equals(nowUtc.add(const Duration(seconds: 10))));
+        expect(exact, isTrue);
+        expect(bridge.scheduled.length, equals(1));
+        final testAlarm = bridge.scheduled.first;
+        expect(testAlarm.alarmKey, startsWith('slot:test_alarm_'));
+        expect(testAlarm.title, equals('Báo thức thử nghiệm ExamPilot'));
+        expect(testAlarm.soundId, equals('alarm_school_bell'));
+        expect(
+          testAlarm.scheduledAtUtc,
+          equals(nowUtc.add(const Duration(seconds: 10))),
+        );
 
-      alarmManager.dispose();
-      coordinator.dispose();
-    });
+        alarmManager.dispose();
+        coordinator.dispose();
+      },
+    );
 
-    test('3. StudyNotificationCoordinator.createDefault accepts scheduleSlotsProvider and syncs', () async {
-      final nowUtc = DateTime.utc(2026, 11, 13, 8, 0, 0);
-      final clock = _FixedClock(nowUtc);
-      final slot = ScheduledStudySlot(
-        id: 'slot_real_1',
-        subjectName: 'Vật lý hạt nhân',
-        taskTitle: 'Thí nghiệm tán xạ',
-        startAtUtc: nowUtc.add(const Duration(hours: 1)),
-      );
+    test(
+      '3. StudyNotificationCoordinator.createDefault accepts scheduleSlotsProvider and syncs',
+      () async {
+        final nowUtc = DateTime.utc(2026, 11, 13, 8, 0, 0);
+        final clock = _FixedClock(nowUtc);
+        final slot = ScheduledStudySlot(
+          id: 'slot_real_1',
+          subjectName: 'Vật lý hạt nhân',
+          taskTitle: 'Thí nghiệm tán xạ',
+          startAtUtc: nowUtc.add(const Duration(hours: 1)),
+        );
 
-      final coordinator = StudyNotificationCoordinator.createDefault(
-        initialProfile: const UserProfile(
-          reminderEnabled: true,
-          notifyAlarmOnTime: true,
-          notifyPreStudy: true,
-          alarmSoundId: 'alarm_dawn',
-        ),
-        clock: clock,
-        scheduleSlotsProvider: () => [slot],
-      );
+        final coordinator = StudyNotificationCoordinator.createDefault(
+          initialProfile: const UserProfile(
+            reminderEnabled: true,
+            notifyAlarmOnTime: true,
+            notifyPreStudy: true,
+            alarmSoundId: 'alarm_dawn',
+          ),
+          clock: clock,
+          scheduleSlotsProvider: () => [slot],
+        );
 
-      final report = await coordinator.syncSchedules();
-      expect(report.alarmsScheduledCount, equals(1));
-      expect(coordinator.alarmStateManager.pendingAlarms.length, equals(1));
-      expect(coordinator.alarmStateManager.pendingAlarms.first.title, equals('Vật lý hạt nhân'));
+        final report = await coordinator.syncSchedules();
+        expect(report.alarmsScheduledCount, equals(1));
+        expect(coordinator.alarmStateManager.pendingAlarms.length, equals(1));
+        expect(
+          coordinator.alarmStateManager.pendingAlarms.first.title,
+          equals('Vật lý hạt nhân'),
+        );
 
-      coordinator.dispose();
-    });
+        coordinator.dispose();
+      },
+    );
 
-    testWidgets('4. NotificationSettingsSection displays Test Alarm button & triggers callback', (tester) async {
-      bool testAlarmCalled = false;
-      bool exactAlarmReqCalled = false;
+    testWidgets(
+      '4. NotificationSettingsSection displays Test Alarm button & triggers callback',
+      (tester) async {
+        bool testAlarmCalled = false;
+        bool exactAlarmReqCalled = false;
 
-      await tester.pumpWidget(
-        MaterialApp(
-          home: Scaffold(
-            body: SingleChildScrollView(
-              child: NotificationSettingsSection(
-                profile: const UserProfile(
-                  reminderEnabled: true,
-                  notifyAlarmOnTime: true,
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: SingleChildScrollView(
+                child: NotificationSettingsSection(
+                  profile: const UserProfile(
+                    reminderEnabled: true,
+                    notifyAlarmOnTime: true,
+                  ),
+                  initiallyExpanded: true,
+                  permissionStatus: const NotificationPermissionStatus(
+                    notificationsGranted: true,
+                    exactAlarmsGranted: true,
+                  ),
+                  onUpdateReminderEnabled: (_) {},
+                  onScheduleTestAlarm: () async {
+                    testAlarmCalled = true;
+                    return true;
+                  },
+                  onRequestExactAlarmPermission: () async {
+                    exactAlarmReqCalled = true;
+                  },
                 ),
-                initiallyExpanded: true,
-                permissionStatus: const NotificationPermissionStatus(
-                  notificationsGranted: true,
-                  exactAlarmsGranted: true,
-                ),
-                onUpdateReminderEnabled: (_) {},
-                onScheduleTestAlarm: () async {
-                  testAlarmCalled = true;
-                  return true;
-                },
-                onRequestExactAlarmPermission: () async {
-                  exactAlarmReqCalled = true;
-                },
               ),
             ),
           ),
-        ),
-      );
+        );
 
-      await tester.pumpAndSettle();
+        await tester.pumpAndSettle();
 
-      final buttonFinder = find.byKey(const ValueKey('test_alarm_10s_button'));
-      await tester.ensureVisible(buttonFinder);
-      await tester.pumpAndSettle();
+        final buttonFinder = find.byKey(
+          const ValueKey('test_alarm_10s_button'),
+        );
+        await tester.ensureVisible(buttonFinder);
+        await tester.pumpAndSettle();
 
-      expect(find.text('Kiểm tra Báo thức trên Thiết bị'), findsOneWidget);
-      expect(buttonFinder, findsOneWidget);
-      expect(find.textContaining('Quyền Báo thức chính xác (Exact Alarm): Đã cấp'), findsOneWidget);
+        expect(find.text('Kiểm tra Báo thức trên Thiết bị'), findsOneWidget);
+        expect(buttonFinder, findsOneWidget);
+        expect(
+          find.textContaining('Quyền Báo thức chính xác (Exact Alarm): Đã cấp'),
+          findsOneWidget,
+        );
 
-      await tester.tap(buttonFinder);
-      await tester.pumpAndSettle();
+        await tester.tap(buttonFinder);
+        await tester.pumpAndSettle();
 
-      expect(testAlarmCalled, isTrue);
-      expect(find.textContaining('Đã lên lịch báo thức thử nghiệm sau 10 giây (Exact Alarm)!'), findsOneWidget);
-      expect(exactAlarmReqCalled, isFalse);
-    });
+        expect(testAlarmCalled, isTrue);
+        expect(
+          find.textContaining(
+            'Đã lên lịch báo thức thử nghiệm sau 10 giây (Exact Alarm)!',
+          ),
+          findsOneWidget,
+        );
+        expect(exactAlarmReqCalled, isFalse);
+      },
+    );
 
-    testWidgets('5. NotificationSettingsSection displays warning & grant button when Exact Alarm denied', (tester) async {
-      bool exactAlarmReqCalled = false;
+    testWidgets(
+      '5. NotificationSettingsSection displays warning & grant button when Exact Alarm denied',
+      (tester) async {
+        bool exactAlarmReqCalled = false;
 
-      await tester.pumpWidget(
-        MaterialApp(
-          home: Scaffold(
-            body: SingleChildScrollView(
-              child: NotificationSettingsSection(
-                profile: const UserProfile(
-                  reminderEnabled: true,
-                  notifyAlarmOnTime: true,
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: SingleChildScrollView(
+                child: NotificationSettingsSection(
+                  profile: const UserProfile(
+                    reminderEnabled: true,
+                    notifyAlarmOnTime: true,
+                  ),
+                  initiallyExpanded: true,
+                  permissionStatus: const NotificationPermissionStatus(
+                    notificationsGranted: true,
+                    exactAlarmsGranted: false,
+                  ),
+                  onUpdateReminderEnabled: (_) {},
+                  onRequestExactAlarmPermission: () async {
+                    exactAlarmReqCalled = true;
+                  },
                 ),
-                initiallyExpanded: true,
-                permissionStatus: const NotificationPermissionStatus(
-                  notificationsGranted: true,
-                  exactAlarmsGranted: false,
-                ),
-                onUpdateReminderEnabled: (_) {},
-                onRequestExactAlarmPermission: () async {
-                  exactAlarmReqCalled = true;
-                },
               ),
             ),
           ),
-        ),
-      );
+        );
 
-      await tester.pumpAndSettle();
+        await tester.pumpAndSettle();
 
-      final grantBtnFinder = find.text('Cấp quyền');
-      await tester.ensureVisible(grantBtnFinder);
-      await tester.pumpAndSettle();
+        final grantBtnFinder = find.text('Cấp quyền');
+        await tester.ensureVisible(grantBtnFinder);
+        await tester.pumpAndSettle();
 
-      expect(find.textContaining('Chưa cấp quyền Exact Alarm'), findsOneWidget);
-      expect(grantBtnFinder, findsOneWidget);
+        expect(
+          find.textContaining('Chưa cấp quyền Exact Alarm'),
+          findsOneWidget,
+        );
+        expect(grantBtnFinder, findsOneWidget);
 
-      await tester.tap(grantBtnFinder);
-      await tester.pumpAndSettle();
+        await tester.tap(grantBtnFinder);
+        await tester.pumpAndSettle();
 
-      expect(exactAlarmReqCalled, isTrue);
-    });
+        expect(exactAlarmReqCalled, isTrue);
+      },
+    );
 
-    testWidgets('6. NotificationSettingsSection displays warning SnackBar when scheduleTestAlarm falls back to inexact', (tester) async {
-      await tester.pumpWidget(
-        MaterialApp(
-          home: Scaffold(
-            body: SingleChildScrollView(
-              child: NotificationSettingsSection(
-                profile: const UserProfile(
-                  reminderEnabled: true,
-                  notifyAlarmOnTime: true,
+    testWidgets(
+      '6. NotificationSettingsSection displays warning SnackBar when scheduleTestAlarm falls back to inexact',
+      (tester) async {
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: SingleChildScrollView(
+                child: NotificationSettingsSection(
+                  profile: const UserProfile(
+                    reminderEnabled: true,
+                    notifyAlarmOnTime: true,
+                  ),
+                  initiallyExpanded: true,
+                  permissionStatus: const NotificationPermissionStatus(
+                    notificationsGranted: true,
+                    exactAlarmsGranted: false,
+                  ),
+                  onUpdateReminderEnabled: (_) {},
+                  onScheduleTestAlarm: () async {
+                    return false; // Inexact fallback
+                  },
                 ),
-                initiallyExpanded: true,
-                permissionStatus: const NotificationPermissionStatus(
-                  notificationsGranted: true,
-                  exactAlarmsGranted: false,
-                ),
-                onUpdateReminderEnabled: (_) {},
-                onScheduleTestAlarm: () async {
-                  return false; // Inexact fallback
-                },
               ),
             ),
           ),
-        ),
-      );
+        );
 
-      await tester.pumpAndSettle();
+        await tester.pumpAndSettle();
 
-      final buttonFinder = find.byKey(const ValueKey('test_alarm_10s_button'));
-      await tester.ensureVisible(buttonFinder);
-      await tester.pumpAndSettle();
+        final buttonFinder = find.byKey(
+          const ValueKey('test_alarm_10s_button'),
+        );
+        await tester.ensureVisible(buttonFinder);
+        await tester.pumpAndSettle();
 
-      await tester.tap(buttonFinder);
-      await tester.pumpAndSettle();
+        await tester.tap(buttonFinder);
+        await tester.pumpAndSettle();
 
-      expect(find.textContaining('Cảnh báo: Báo thức đặt ở chế độ không chính xác (Doze Fallback)'), findsOneWidget);
-    });
+        expect(
+          find.textContaining(
+            'Cảnh báo: Báo thức đặt ở chế độ không chính xác (Doze Fallback)',
+          ),
+          findsOneWidget,
+        );
+      },
+    );
   });
 }

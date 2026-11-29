@@ -319,6 +319,7 @@ class PlatformNotificationService implements NotificationService {
         return true;
       case AppNotificationType.sessionCompleted:
       case AppNotificationType.preStudy:
+      case AppNotificationType.dailyMotivation:
         return false;
     }
   }
@@ -342,6 +343,7 @@ class PlatformNotificationService implements NotificationService {
                       ? Priority.low
                       : Priority.defaultPriority)),
       playSound: spec.playSound,
+      sound: spec.sound,
       enableVibration: spec.enableVibration,
       audioAttributesUsage: spec.audioAttributesUsage,
       ongoing: ongoing,

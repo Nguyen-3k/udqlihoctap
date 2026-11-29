@@ -17,10 +17,10 @@ class ScheduleRepository {
   bool _webInitialized = false;
 
   ScheduleRepository({DatabaseHelper? dbHelper, bool useWebPreview = false})
-      : _isWebPreviewForced = useWebPreview,
-        _dbHelper = useWebPreview
-            ? null
-            : (dbHelper ?? (kIsWeb ? null : DatabaseHelper.instance)) {
+    : _isWebPreviewForced = useWebPreview,
+      _dbHelper = useWebPreview
+          ? null
+          : (dbHelper ?? (kIsWeb ? null : DatabaseHelper.instance)) {
     if (isWebPreview) {
       _initWebPreviewSchedules();
       _initWebPreviewOccurrences();
@@ -231,7 +231,9 @@ class ScheduleRepository {
     if (isWebPreview) {
       final index = _webSchedules.indexWhere((s) => s.id == id);
       if (index != -1) {
-        _webSchedules[index] = _webSchedules[index].copyWith(isActive: isActive);
+        _webSchedules[index] = _webSchedules[index].copyWith(
+          isActive: isActive,
+        );
         WebScheduleStorage.saveSchedules(_webSchedules);
       }
       return;
@@ -318,7 +320,9 @@ class ScheduleRepository {
   }
 
   /// Lấy các buổi học trong một ngày cụ thể (YYYY-MM-DD)
-  Future<List<ClassScheduleOccurrence>> getOccurrencesForDate(String date) async {
+  Future<List<ClassScheduleOccurrence>> getOccurrencesForDate(
+    String date,
+  ) async {
     if (isWebPreview) {
       final list = _webOccurrences.where((o) => o.classDate == date).toList();
       _sortOccurrences(list);

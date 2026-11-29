@@ -99,6 +99,7 @@ class ProfileRepository {
     bool? notifySessionStart,
     bool? notifyBreakStart,
     bool? notifyBreakEnd,
+    bool? notifyDailyMotivation,
     int? dailyStudyLimitMinutes,
   }) async {
     final current = await getProfile();
@@ -115,6 +116,7 @@ class ProfileRepository {
       notifySessionStart: notifySessionStart,
       notifyBreakStart: notifyBreakStart,
       notifyBreakEnd: notifyBreakEnd,
+      notifyDailyMotivation: notifyDailyMotivation,
       dailyStudyLimitMinutes: dailyStudyLimitMinutes,
     );
     await saveProfile(updated);
@@ -147,6 +149,14 @@ class ProfileRepository {
   Future<UserProfile> updateReminderEnabled(bool enabled) async {
     final current = await getProfile();
     final updated = current.copyWith(reminderEnabled: enabled);
+    await saveProfile(updated);
+    return updated;
+  }
+
+  /// Bật hoặc tắt thông báo động viên hằng ngày.
+  Future<UserProfile> updateDailyMotivationEnabled(bool enabled) async {
+    final current = await getProfile();
+    final updated = current.copyWith(notifyDailyMotivation: enabled);
     await saveProfile(updated);
     return updated;
   }
