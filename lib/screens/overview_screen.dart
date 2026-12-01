@@ -3,6 +3,7 @@ import '../models/study_session.dart';
 import '../models/study_streak.dart';
 import '../models/study_task.dart';
 import '../models/user_profile.dart';
+import '../services/overdue_task_service.dart';
 import '../services/study_timer_engine.dart';
 import '../theme/app_colors.dart';
 import '../widgets/info_card.dart';
@@ -36,6 +37,11 @@ class OverviewScreen extends StatelessWidget {
   final VoidCallback? onGoToProfile;
   final ValueChanged<StudyTask>? onStartStudy;
   final ValueChanged<StudyTask>? onReschedule;
+  final VoidCallback? onOpenAiAssistant;
+  final List<StudyTask> overdue12hReminders;
+  final int archivedOverdueCount;
+  final VoidCallback? onOpenOverdueCenter;
+  final ValueChanged<StudyTask>? onDismissOverdueReminder;
 
   const OverviewScreen({
     super.key,
@@ -56,6 +62,11 @@ class OverviewScreen extends StatelessWidget {
     this.onGoToProfile,
     this.onStartStudy,
     this.onReschedule,
+    this.onOpenAiAssistant,
+    this.overdue12hReminders = const [],
+    this.archivedOverdueCount = 0,
+    this.onOpenOverdueCenter,
+    this.onDismissOverdueReminder,
   });
 
   static bool _isSameDay(DateTime a, DateTime b) {
@@ -105,14 +116,14 @@ class OverviewScreen extends StatelessWidget {
     final todayRemaining = todayTotal - todayCompleted;
     final todayProgress = todayTotal > 0 ? (todayCompleted / todayTotal) : 0.0;
     final todayPercent = (todayProgress * 100).toInt();
-    final todayPendingTasks = todayTasks.where((t) => !t.isCompleted).toList();
+    final todayPendingTasks = todayTasks.where((t) => t.isActive).toList();
 
-    // 2. Phân loại công việc quá hạn (chưa xong và hạn nộp trước hôm nay)
+    // 2. Phân loại công việc quá hạn (chưa xong, chưa archive và hạn nộp trước hôm nay)
     final overdueTasks =
         tasks
             .where(
               (t) =>
-                  !t.isCompleted &&
+                  t.isActive &&
                   t.deadline != null &&
                   t.deadline!.isBefore(startOfToday) &&
                   !_isSameDay(t.deadline!, now),
@@ -120,12 +131,12 @@ class OverviewScreen extends StatelessWidget {
             .toList()
           ..sort((a, b) => a.deadline!.compareTo(b.deadline!));
 
-    // 3. Phân loại công việc sắp đến hạn (chưa xong và hạn nộp sau hôm nay)
+    // 3. Phân loại công việc sắp đến hạn (chưa xong, chưa archive và hạn nộp sau hôm nay)
     final upcomingTasks =
         tasks
             .where(
               (t) =>
-                  !t.isCompleted &&
+                  t.isActive &&
                   t.deadline != null &&
                   t.deadline!.isAfter(endOfToday),
             )
@@ -162,6 +173,138 @@ class OverviewScreen extends StatelessWidget {
           ),
 
           const SizedBox(height: 16),
+
+          if (overdue12hReminders.isNotEmpty) ...[
+            ...overdue12hReminders.map(
+              (task) => Container(
+                margin: const EdgeInsets.only(bottom: 10),
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: AppColors.errorContainer.withValues(alpha: 0.45),
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(
+                    color: AppColors.error.withValues(alpha: 0.4),
+                  ),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        const Icon(
+                          Icons.notification_important_rounded,
+                          size: 18,
+                          color: AppColors.error,
+                        ),
+                        const SizedBox(width: 6),
+                        Expanded(
+                          child: Text(
+                            'Quá hạn 12 giờ: ${task.title}',
+                            style: TextStyle(
+                              fontSize: 13.5,
+                              fontWeight: FontWeight.w700,
+                              color: context.textPrimaryColor,
+                            ),
+                          ),
+                        ),
+                        if (onDismissOverdueReminder != null)
+                          IconButton(
+                            visualDensity: VisualDensity.compact,
+                            icon: const Icon(Icons.close_rounded, size: 18),
+                            tooltip: 'Ẩn nhắc nhở',
+                            onPressed: () => onDismissOverdueReminder!(task),
+                          ),
+                      ],
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      OverdueTaskService.default12hReminderMessage,
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: context.textSecondaryColor,
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 6,
+                      children: [
+                        OutlinedButton(
+                          onPressed: () => onTapTask(task),
+                          child: const Text('Mở task'),
+                        ),
+                        if (onStartStudy != null)
+                          FilledButton.icon(
+                            onPressed: () => onStartStudy!(task),
+                            icon: const Icon(Icons.play_arrow_rounded, size: 16),
+                            label: const Text('Học ngay'),
+                          ),
+                        if (onReschedule != null)
+                          OutlinedButton(
+                            onPressed: () => onReschedule!(task),
+                            child: const Text('Chuyển lịch'),
+                          ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ],
+
+          if (archivedOverdueCount > 0 && onOpenOverdueCenter != null) ...[
+            InkWell(
+              onTap: onOpenOverdueCenter,
+              borderRadius: BorderRadius.circular(14),
+              child: Container(
+                margin: const EdgeInsets.only(bottom: 14),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 12,
+                ),
+                decoration: BoxDecoration(
+                  color: context.surfaceColor,
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(
+                    color: AppColors.error.withValues(alpha: 0.35),
+                  ),
+                ),
+                child: Row(
+                  children: [
+                    const Icon(
+                      Icons.inventory_2_outlined,
+                      size: 20,
+                      color: AppColors.error,
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Công việc quá hạn ($archivedOverdueCount)',
+                            style: TextStyle(
+                              fontSize: 13.5,
+                              fontWeight: FontWeight.w700,
+                              color: context.textPrimaryColor,
+                            ),
+                          ),
+                          Text(
+                            'Các công việc quá hạn trên 7 ngày được lưu trữ tại đây',
+                            style: TextStyle(
+                              fontSize: 11.5,
+                              color: context.textSecondaryColor,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const Icon(Icons.chevron_right_rounded),
+                  ],
+                ),
+              ),
+            ),
+          ],
 
           // B. Thẻ Study Streak – Chuỗi ngày học liên tiếp
           _buildStudyStreakCard(now),
@@ -428,6 +571,15 @@ class OverviewScreen extends StatelessWidget {
             ),
           ),
           const SizedBox(height: 10),
+          if (onOpenAiAssistant != null)
+            InfoCard(
+              icon: Icons.auto_awesome_rounded,
+              iconColor: AppColors.primary,
+              title: 'ExamPilot AI – Trợ lý học tập',
+              subtitle:
+                  'Hỏi lịch học, deadline, thêm khoảng bận hoặc tạo đề xuất Smart Timetable bằng tiếng Việt.',
+              onTap: onOpenAiAssistant,
+            ),
           InfoCard(
             icon: Icons.calendar_month_rounded,
             iconColor: AppColors.primary,

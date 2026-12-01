@@ -79,13 +79,35 @@ class StudyTask {
   /// Kiểm tra xem công việc đã hoàn thành chưa.
   bool get isCompleted => status == TaskStatus.completed;
 
+  /// Kiểm tra xem công việc đã được lưu trữ do quá hạn trên 7 ngày chưa.
+  bool get isArchivedOverdue => status == TaskStatus.archivedOverdue;
+
+  /// Kiểm tra xem công việc còn đang hoạt động (chưa hoàn thành và chưa lưu trữ).
+  bool get isActive => !isCompleted && !isArchivedOverdue;
+
+  /// Kiểm tra xem công việc đã quá hạn tại thời điểm [now] hay chưa.
+  bool isOverdueAt(DateTime now) =>
+      isActive && deadline != null && deadline!.isBefore(now);
+
+  /// Kiểm tra xem công việc đã quá hạn >= 12 tiếng tại [now] (nhưng chưa quá 7 ngày).
+  bool isOverdue12hAt(DateTime now) {
+    if (!isActive || deadline == null) return false;
+    final diff = now.difference(deadline!.toLocal());
+    return diff >= const Duration(hours: 12) && diff <= const Duration(days: 7);
+  }
+
+  /// Kiểm tra xem công việc đã quá hạn trên 7 ngày tại [now].
+  bool isOverdueOver7DaysAt(DateTime now) {
+    if (!isActive || deadline == null) return false;
+    return now.difference(deadline!.toLocal()) > const Duration(days: 7);
+  }
+
   /// Kiểm tra xem công việc đã quá hạn hay chưa.
-  bool get isOverdue =>
-      !isCompleted && deadline != null && deadline!.isBefore(DateTime.now());
+  bool get isOverdue => isOverdueAt(DateTime.now());
 
   /// Kiểm tra xem công việc có sắp đến hạn trong vòng 48 giờ tới hay không.
   bool get isDueSoon {
-    if (isCompleted || deadline == null) return false;
+    if (!isActive || deadline == null) return false;
     final diff = deadline!.difference(DateTime.now());
     return !diff.isNegative && diff.inHours <= 48;
   }

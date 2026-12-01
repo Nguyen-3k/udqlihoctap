@@ -7,6 +7,7 @@ import '../models/study_task.dart';
 import '../models/task_priority.dart';
 import '../models/task_status.dart';
 import '../models/understanding_level.dart';
+import '../services/scheduled_session_storage.dart';
 import '../services/web_storage.dart';
 
 /// Repository quản lý các thao tác dữ liệu công việc học tập và hoạt động Study Streak.
@@ -387,6 +388,7 @@ class TaskRepository {
   Future<void> deleteTask(String id) async {
     if (isWebPreview) {
       _webTasks.removeWhere((t) => t.id == id);
+      WebScheduledSessionStorage.deleteByTaskId(id);
       return;
     }
 

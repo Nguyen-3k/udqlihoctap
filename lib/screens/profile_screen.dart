@@ -1,6 +1,8 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import '../models/personal_time_block.dart';
 import '../models/study_activity.dart';
+import '../models/study_availability_config.dart';
 import '../models/user_profile.dart';
 import '../services/audio_playback_gateway.dart';
 import '../services/notification_permission_service.dart';
@@ -11,6 +13,7 @@ import '../widgets/info_card.dart';
 import '../widgets/notification_settings_section.dart';
 import '../widgets/pin_dialogs.dart';
 import '../widgets/profile_edit_dialog.dart';
+import '../widgets/study_availability_section.dart';
 
 /// Màn hình Hồ sơ cá nhân, Mục tiêu học tập và Cài đặt (Giai đoạn 5).
 /// Hoạt động hoàn toàn cục bộ, không có backend, không đăng nhập.
@@ -47,6 +50,11 @@ class ProfileScreen extends StatefulWidget {
   final Future<void> Function()? onRestoreData;
   final Future<bool> Function()? onScheduleTestAlarm;
   final PinSecurityService? pinSecurityService;
+  final StudyAvailabilityConfig? studyAvailabilityConfig;
+  final List<PersonalTimeBlock> personalTimeBlocks;
+  final ValueChanged<StudyAvailabilityConfig>? onUpdateStudyAvailability;
+  final ValueChanged<PersonalTimeBlock>? onAddPersonalTimeBlock;
+  final ValueChanged<PersonalTimeBlock>? onDeletePersonalTimeBlock;
 
   const ProfileScreen({
     super.key,
@@ -75,6 +83,11 @@ class ProfileScreen extends StatefulWidget {
     this.onBackupData,
     this.onRestoreData,
     this.pinSecurityService,
+    this.studyAvailabilityConfig,
+    this.personalTimeBlocks = const [],
+    this.onUpdateStudyAvailability,
+    this.onAddPersonalTimeBlock,
+    this.onDeletePersonalTimeBlock,
   });
 
   /// Tính toán tiến độ thực tế đạt mục tiêu trong tuần hiện tại (Thứ Hai -> Chủ Nhật)
@@ -352,6 +365,20 @@ class _ProfileScreenState extends State<ProfileScreen> {
         // 2. Khối Mục tiêu học tập tuần này
         _buildWeeklyGoalsCard(context, goalProgress),
         const SizedBox(height: 16),
+
+        // 2b. Khối Thời gian học linh hoạt & Khoảng bận cá nhân
+        if (widget.onUpdateStudyAvailability != null) ...[
+          StudyAvailabilitySection(
+            config:
+                widget.studyAvailabilityConfig ??
+                const StudyAvailabilityConfig(),
+            timeBlocks: widget.personalTimeBlocks,
+            onUpdateConfig: widget.onUpdateStudyAvailability!,
+            onAddTimeBlock: widget.onAddPersonalTimeBlock,
+            onDeleteTimeBlock: widget.onDeletePersonalTimeBlock,
+          ),
+          const SizedBox(height: 16),
+        ],
 
         // 3. Khối Cài đặt ứng dụng
         _buildSettingsSection(context),

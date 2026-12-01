@@ -10,7 +10,7 @@ import '../models/subject.dart';
 class DatabaseHelper {
   static const _databaseName = 'exampilot.db';
   static const int databaseVersion =
-      12; // Nâng version lên 12: Thêm bảng app_security quản lý mã PIN bảo mật (Phase 7A.3)
+      14; // Nâng version lên 14: Thêm study_availability & personal_time_blocks (Flexible Scheduling)
   static const _databaseVersion = databaseVersion;
 
   static const tableTasks = 'study_tasks';
@@ -18,6 +18,9 @@ class DatabaseHelper {
   static const tableActivities = 'study_activities';
   static const tableProfile = 'user_profile';
   static const tableSessions = 'study_sessions';
+  static const tableScheduledSessions = 'scheduled_sessions';
+  static const tableStudyAvailability = 'study_availability';
+  static const tablePersonalTimeBlocks = 'personal_time_blocks';
   static const tableClassSchedules = 'class_schedules';
   static const tableScheduleOccurrences = 'class_schedule_occurrences';
   static const tableSecurity = 'app_security';
@@ -139,6 +142,33 @@ class DatabaseHelper {
   static const columnSessionPlannedStudyMinutes = 'planned_study_minutes';
   static const columnSessionPlannedBreakMinutes = 'planned_break_minutes';
   static const columnSessionNotes = 'notes';
+
+  // Định nghĩa tên các cột trong bảng scheduled_sessions (Schema v13 - G9.0.1)
+  static const columnScheduledSessionId = 'id';
+  static const columnScheduledSessionTaskId = 'task_id';
+  static const columnScheduledSessionSubjectId = 'subject_id';
+  static const columnScheduledSessionDate = 'scheduled_date';
+  static const columnScheduledSessionStartTime = 'start_time';
+  static const columnScheduledSessionEndTime = 'end_time';
+  static const columnScheduledSessionStatus = 'status';
+  static const columnScheduledSessionSource = 'source';
+  static const columnScheduledSessionIsLocked = 'is_locked';
+  static const columnScheduledSessionCreatedAt = 'created_at';
+  static const columnScheduledSessionUpdatedAt = 'updated_at';
+
+  // Định nghĩa tên các cột trong bảng study_availability & personal_time_blocks (Schema v14)
+  static const columnAvailabilityId = 'id';
+  static const columnAvailabilityJson = 'config_json';
+  static const columnAvailabilityUpdatedAt = 'updated_at';
+
+  static const columnTimeBlockId = 'id';
+  static const columnTimeBlockTitle = 'title';
+  static const columnTimeBlockDate = 'block_date';
+  static const columnTimeBlockStartTime = 'start_time';
+  static const columnTimeBlockEndTime = 'end_time';
+  static const columnTimeBlockNote = 'note';
+  static const columnTimeBlockCreatedAt = 'created_at';
+  static const columnTimeBlockUpdatedAt = 'updated_at';
 
   /// Danh sách cột mở rộng v7 của bảng `user_profile` kèm kiểu và giá trị mặc định.
   static const Map<String, String> profileV7ColumnDefs = {
@@ -366,6 +396,82 @@ class DatabaseHelper {
     ''');
   }
 
+  /// Tạo bảng `scheduled_sessions` và các index phục vụ Smart Timetable (Schema v13 - G9.0.1).
+  static Future<void> createScheduledSessionsTable(DatabaseExecutor db) async {
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS $tableScheduledSessions (
+        $columnScheduledSessionId TEXT PRIMARY KEY,
+        $columnScheduledSessionTaskId TEXT,
+        $columnScheduledSessionSubjectId TEXT NOT NULL,
+        $columnScheduledSessionDate TEXT NOT NULL,
+        $columnScheduledSessionStartTime TEXT NOT NULL,
+        $columnScheduledSessionEndTime TEXT NOT NULL,
+        $columnScheduledSessionStatus TEXT NOT NULL DEFAULT 'planned' CHECK (
+          $columnScheduledSessionStatus IN (
+            'planned',
+            'in_progress',
+            'completed',
+            'missed',
+            'cancelled'
+          )
+        ),
+        $columnScheduledSessionSource TEXT NOT NULL DEFAULT 'manual' CHECK (
+          $columnScheduledSessionSource IN ('smart_timetable', 'manual')
+        ),
+        $columnScheduledSessionIsLocked INTEGER NOT NULL DEFAULT 0 CHECK (
+          $columnScheduledSessionIsLocked IN (0, 1)
+        ),
+        $columnScheduledSessionCreatedAt TEXT NOT NULL,
+        $columnScheduledSessionUpdatedAt TEXT NOT NULL,
+        FOREIGN KEY ($columnScheduledSessionTaskId) REFERENCES $tableTasks($columnId) ON DELETE CASCADE,
+        FOREIGN KEY ($columnScheduledSessionSubjectId) REFERENCES $tableSubjects($columnSubjectId) ON DELETE CASCADE
+      )
+    ''');
+
+    await db.execute(
+      'CREATE INDEX IF NOT EXISTS idx_sched_sessions_date ON $tableScheduledSessions($columnScheduledSessionDate)',
+    );
+    await db.execute(
+      'CREATE INDEX IF NOT EXISTS idx_sched_sessions_task_id ON $tableScheduledSessions($columnScheduledSessionTaskId)',
+    );
+    await db.execute(
+      'CREATE INDEX IF NOT EXISTS idx_sched_sessions_subject_id ON $tableScheduledSessions($columnScheduledSessionSubjectId)',
+    );
+    await db.execute(
+      'CREATE INDEX IF NOT EXISTS idx_sched_sessions_status ON $tableScheduledSessions($columnScheduledSessionStatus)',
+    );
+  }
+
+  /// Tạo bảng `study_availability` và `personal_time_blocks` (Schema v14).
+  static Future<void> createFlexibleSchedulingTables(
+    DatabaseExecutor db,
+  ) async {
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS $tableStudyAvailability (
+        $columnAvailabilityId TEXT PRIMARY KEY,
+        $columnAvailabilityJson TEXT NOT NULL,
+        $columnAvailabilityUpdatedAt TEXT NOT NULL
+      )
+    ''');
+
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS $tablePersonalTimeBlocks (
+        $columnTimeBlockId TEXT PRIMARY KEY,
+        $columnTimeBlockTitle TEXT NOT NULL,
+        $columnTimeBlockDate TEXT NOT NULL,
+        $columnTimeBlockStartTime TEXT NOT NULL,
+        $columnTimeBlockEndTime TEXT NOT NULL,
+        $columnTimeBlockNote TEXT NOT NULL DEFAULT '',
+        $columnTimeBlockCreatedAt TEXT NOT NULL,
+        $columnTimeBlockUpdatedAt TEXT NOT NULL
+      )
+    ''');
+
+    await db.execute(
+      'CREATE INDEX IF NOT EXISTS idx_time_blocks_date ON $tablePersonalTimeBlocks($columnTimeBlockDate)',
+    );
+  }
+
   /// Bổ sung các cột v7 còn thiếu vào bảng `user_profile` một cách an toàn và idempotent.
   static Future<void> upgradeProfileColumnsToV7(DatabaseExecutor db) async {
     final tableInfo = await db.rawQuery('PRAGMA table_info($tableProfile)');
@@ -514,6 +620,12 @@ class DatabaseHelper {
 
     // 8. Tạo bảng bảo mật và mã PIN (app_security v12 - Phase 7A.3)
     await createSecurityTable(db);
+
+    // 9. Tạo bảng buổi học dự kiến Smart Timetable (scheduled_sessions v13 - G9.0.1)
+    await createScheduledSessionsTable(db);
+
+    // 10. Tạo bảng khung giờ học linh hoạt & khoảng thời gian bận cá nhân (v14)
+    await createFlexibleSchedulingTables(db);
 
     // Chèn dữ liệu mẫu ban đầu cho CSDL mới tạo (Chỉ nạp danh mục môn học cấu trúc, không tự nạp task mẫu)
     await _seedInitialSubjects(db);
@@ -752,6 +864,16 @@ class DatabaseHelper {
       // Nâng cấp bổ sung bảng app_security quản lý mã PIN bảo mật (Phase 7A.3)
       await createSecurityTable(db);
     }
+
+    if (oldVersion < 13) {
+      // Nâng cấp bổ sung bảng scheduled_sessions cho Smart Timetable (G9.0.1)
+      await createScheduledSessionsTable(db);
+    }
+
+    if (oldVersion < 14) {
+      // Nâng cấp bổ sung bảng study_availability & personal_time_blocks
+      await createFlexibleSchedulingTables(db);
+    }
   }
 
   /// Đóng kết nối cơ sở dữ liệu.
@@ -776,14 +898,26 @@ class DatabaseHelper {
   }) async {
     final db = await database;
     await db.transaction((txn) async {
+      final scheduledSessionsTableCheck = await txn.rawQuery(
+        "SELECT name FROM sqlite_master WHERE type='table' AND name=?",
+        [tableScheduledSessions],
+      );
+      final hasScheduledSessions = scheduledSessionsTableCheck.isNotEmpty;
+
       // 1. Xóa thời khóa biểu (occurrences trước, schedules sau)
       if (resetSchedules) {
         await txn.delete(tableScheduleOccurrences);
         await txn.delete(tableClassSchedules);
       }
 
-      // 2. Xóa công việc học tập
+      // 2. Xóa công việc học tập (cascade xóa các buổi học dự kiến gắn với task)
       if (resetTasks) {
+        if (hasScheduledSessions) {
+          await txn.delete(
+            tableScheduledSessions,
+            where: '$columnScheduledSessionTaskId IS NOT NULL',
+          );
+        }
         await txn.delete(tableTasks);
       }
 
@@ -797,8 +931,11 @@ class DatabaseHelper {
         await txn.delete(tableSessions);
       }
 
-      // 5. Xóa danh mục môn học (nếu chọn). Lưu ý: cascade sạch lịch học phụ thuộc
+      // 5. Xóa danh mục môn học (nếu chọn). Lưu ý: cascade sạch lịch học & buổi học dự kiến phụ thuộc
       if (resetSubjects) {
+        if (hasScheduledSessions) {
+          await txn.delete(tableScheduledSessions);
+        }
         await txn.delete(tableScheduleOccurrences);
         await txn.delete(tableClassSchedules);
         await txn.delete(tableSubjects);

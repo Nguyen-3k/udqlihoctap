@@ -1,13 +1,22 @@
 import 'package:flutter/material.dart';
 import '../models/class_schedule.dart';
 import '../models/class_schedule_occurrence.dart';
+import '../models/personal_time_block.dart';
+import '../models/scheduled_study_session.dart';
+import '../models/smart_timetable_proposal.dart';
+import '../models/study_availability_config.dart';
 import '../models/study_session.dart';
 import '../models/study_task.dart';
 import '../models/subject.dart';
 import '../models/task_status.dart';
 import '../services/personal_calendar_service.dart';
+import '../services/scheduled_session_progress_service.dart';
+import '../services/smart_scheduling_engine.dart';
+import '../services/smart_timetable_save_coordinator.dart';
 import '../theme/app_colors.dart';
 import '../widgets/schedule_form_dialog.dart';
+import '../widgets/smart_timetable_dialogs.dart';
+import '../widgets/smart_timetable_section.dart';
 import '../widgets/task_card.dart';
 import '../widgets/timetable_import_dialog.dart';
 import '../widgets/image_timetable_import_dialog.dart';
@@ -89,6 +98,19 @@ class PlanScreen extends StatefulWidget {
   })?
   onSaveExamPlanTasks;
   final TimetableAiService? aiService;
+  final List<ScheduledStudySession>? scheduledSessions;
+  final Future<SmartTimetableConfirmResult> Function(
+    List<ProposedStudySession> sessions,
+    bool replaceExistingSmartPlanned,
+  )?
+  onConfirmSmartTimetable;
+  final ValueChanged<ScheduledStudySession>? onDeleteScheduledSession;
+  final ValueChanged<ScheduledStudySession>? onStartStudyFromScheduled;
+  final int dailyStudyLimitMinutes;
+  final StudyAvailabilityConfig? studyAvailabilityConfig;
+  final List<PersonalTimeBlock>? personalTimeBlocks;
+  final VoidCallback? onOpenAiAssistant;
+  final DateTime? Function()? nowProvider;
 
   const PlanScreen({
     super.key,
@@ -113,6 +135,15 @@ class PlanScreen extends StatefulWidget {
     this.onImportOccurrences,
     this.onSaveExamPlanTasks,
     this.aiService,
+    this.scheduledSessions,
+    this.onConfirmSmartTimetable,
+    this.onDeleteScheduledSession,
+    this.onStartStudyFromScheduled,
+    this.dailyStudyLimitMinutes = 240,
+    this.studyAvailabilityConfig,
+    this.personalTimeBlocks,
+    this.onOpenAiAssistant,
+    this.nowProvider,
   });
 
   @override
@@ -161,6 +192,150 @@ class _PlanScreenState extends State<PlanScreen> {
   void dispose() {
     _searchController.dispose();
     super.dispose();
+  }
+
+  Future<void> _openSmartTimetableFlow() async {
+    final availability = widget.studyAvailabilityConfig;
+    final setupResult = await showDialog<SmartTimetableSetupResult>(
+      context: context,
+      builder: (ctx) => SmartTimetableSetupDialog(
+        candidateTasks: widget.tasks,
+        initialMaxDailyMinutes:
+            availability?.maxDailyStudyMinutes ?? widget.dailyStudyLimitMinutes,
+      ),
+    );
+    if (setupResult == null || !mounted) return;
+
+    final effectiveConfig = availability == null
+        ? setupResult.config
+        : SmartSchedulingConfig(
+            horizonDays: setupResult.config.horizonDays,
+            maxDailyStudyMinutes: setupResult.config.maxDailyStudyMinutes,
+            preferredSessionMinutes:
+                setupResult.config.preferredSessionMinutes,
+            minSessionMinutes: setupResult.config.minSessionMinutes,
+            maxSessionMinutes: setupResult.config.maxSessionMinutes,
+            breakGapMinutes: availability.breakGapMinutes,
+            studyWindows: availability.toActiveStudyWindows(),
+            allowedWeekdays: availability.allowedWeekdays,
+          );
+
+    const engine = SmartSchedulingEngine();
+    final proposal = engine.generateProposal(
+      tasks: setupResult.selectedTasks,
+      studySessions: widget.sessions ?? const [],
+      fixedSchedules: widget.schedules ?? const [],
+      occurrences: widget.occurrences ?? const [],
+      confirmedScheduledSessions: widget.scheduledSessions ?? const [],
+      personalTimeBlocks: widget.personalTimeBlocks ?? const [],
+      config: effectiveConfig,
+      now: widget.nowProvider?.call(),
+    );
+
+    final confirmResult = await showDialog<SmartTimetableConfirmResult>(
+      context: context,
+      barrierDismissible: false,
+      builder: (ctx) => SmartTimetablePreviewDialog(
+        initialProposal: proposal,
+        config: effectiveConfig,
+        selectedTasks: setupResult.selectedTasks,
+        fixedSchedules: widget.schedules ?? const [],
+        occurrences: widget.occurrences ?? const [],
+        allTasks: widget.tasks,
+        confirmedSessions: widget.scheduledSessions ?? const [],
+        studySessions: widget.sessions ?? const [],
+        nowProvider: widget.nowProvider,
+        onConfirm: (sessions, replaceOld) async {
+          if (widget.onConfirmSmartTimetable != null) {
+            return await widget.onConfirmSmartTimetable!(sessions, replaceOld);
+          }
+          return const SmartTimetableConfirmResult(
+            succeeded: false,
+            savedCount: 0,
+            message: 'Chưa kết nối bộ lưu trữ Lịch thông minh.',
+          );
+        },
+      ),
+    );
+
+    if (confirmResult != null && confirmResult.succeeded && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(confirmResult.message),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+    }
+  }
+
+  Future<void> _openMakeupFlow(ScheduledStudySession missedSession) async {
+    final linkedTask = missedSession.taskId == null
+        ? null
+        : widget.tasks
+              .where((t) => t.id == missedSession.taskId)
+              .firstOrNull;
+    final subjectName =
+        (widget.subjects ?? const [])
+            .where((s) => s.id == missedSession.subjectId)
+            .map((s) => s.name)
+            .firstOrNull ??
+        'Môn học';
+
+    final config =
+        widget.studyAvailabilityConfig?.toSchedulingConfig(horizonDays: 7) ??
+        SmartSchedulingConfig(
+          horizonDays: 7,
+          maxDailyStudyMinutes: widget.dailyStudyLimitMinutes,
+        );
+    const progressService = ScheduledSessionProgressService();
+    final proposal = progressService.generateMakeupProposal(
+      missedOrPartialSession: missedSession,
+      linkedTask: linkedTask,
+      subjectName: subjectName,
+      studySessions: widget.sessions ?? const [],
+      fixedSchedules: widget.schedules ?? const [],
+      occurrences: widget.occurrences ?? const [],
+      allTasks: widget.tasks,
+      confirmedScheduledSessions: widget.scheduledSessions ?? const [],
+      config: config,
+      now: widget.nowProvider?.call(),
+    );
+
+    if (!mounted) return;
+    final confirmResult = await showDialog<SmartTimetableConfirmResult>(
+      context: context,
+      barrierDismissible: false,
+      builder: (ctx) => SmartTimetablePreviewDialog(
+        initialProposal: proposal,
+        config: config,
+        selectedTasks: linkedTask != null ? [linkedTask] : const [],
+        fixedSchedules: widget.schedules ?? const [],
+        occurrences: widget.occurrences ?? const [],
+        allTasks: widget.tasks,
+        confirmedSessions: widget.scheduledSessions ?? const [],
+        studySessions: widget.sessions ?? const [],
+        nowProvider: widget.nowProvider,
+        onConfirm: (sessions, replaceOld) async {
+          if (widget.onConfirmSmartTimetable != null) {
+            return await widget.onConfirmSmartTimetable!(sessions, replaceOld);
+          }
+          return const SmartTimetableConfirmResult(
+            succeeded: false,
+            savedCount: 0,
+            message: 'Chưa kết nối bộ lưu trữ Lịch thông minh.',
+          );
+        },
+      ),
+    );
+
+    if (confirmResult != null && confirmResult.succeeded && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(confirmResult.message),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+    }
   }
 
   void _goToPreviousPeriod() {
@@ -443,6 +618,16 @@ class _PlanScreenState extends State<PlanScreen> {
             mappedSubjectName.contains(query);
 
         if (!titleMatch && !notesMatch && !subjectMatch) return false;
+      }
+
+      // Ẩn công việc quá hạn đã chuyển vào Kho công việc quá hạn
+      if (task.isArchivedOverdue) {
+        return false;
+      }
+
+      // Ẩn task đã lưu trữ do quá hạn trên 7 ngày khỏi danh sách công việc đang hoạt động
+      if (task.isArchivedOverdue) {
+        return false;
       }
 
       // Điều kiện trạng thái
@@ -2095,6 +2280,19 @@ class _PlanScreenState extends State<PlanScreen> {
           ),
         ),
         const SizedBox(height: 14),
+
+        // 3b. Khu vực Lịch thông minh (G9.0.3 & G9.0.4)
+        SmartTimetableSection(
+          scheduledSessions: widget.scheduledSessions ?? const [],
+          tasks: widget.tasks,
+          subjects: widget.subjects ?? const [],
+          studySessions: widget.sessions ?? const [],
+          onCreateSmartPlan: _openSmartTimetableFlow,
+          onDeleteScheduledSession: widget.onDeleteScheduledSession,
+          onStartStudyFromScheduled: widget.onStartStudyFromScheduled,
+          onMakeupScheduledSession: _openMakeupFlow,
+          nowProvider: widget.nowProvider,
+        ),
 
         // 4. Nội dung theo View mode
         if (_calendarViewMode == CalendarViewMode.week)

@@ -1,5 +1,9 @@
 import '../models/class_schedule.dart';
 import '../models/class_schedule_occurrence.dart';
+import '../models/personal_time_block.dart';
+import '../models/scheduled_study_session.dart';
+import '../models/smart_timetable_proposal.dart';
+import '../models/study_session.dart';
 import '../models/study_task.dart';
 import 'class_schedule_resolver.dart';
 
@@ -9,7 +13,13 @@ enum ConflictType {
   classSchedule('Thời khóa biểu'),
 
   /// Xung đột với một Công việc học tập khác đã được lên lịch cụ thể
-  studyTask('Công việc học tập');
+  studyTask('Công việc học tập'),
+
+  /// Xung đột với một Buổi học dự kiến đã được xác nhận (`scheduled_sessions`)
+  scheduledSession('Buổi học dự kiến'),
+
+  /// Xung đột với Khoảng thời gian bận cá nhân (`personal_time_blocks`)
+  personalTimeBlock('Thời gian bận cá nhân');
 
   final String label;
   const ConflictType(this.label);
@@ -193,5 +203,145 @@ class ScheduleConflictService {
     }
 
     return const ConflictCheckResult.noConflict();
+  }
+
+  /// Kiểm tra xung đột cho một `ScheduledStudySession` dự kiến trước khi lưu / xác nhận.
+  ///
+  /// Kiểm tra lần lượt:
+  /// 1. Định dạng ngày `YYYY-MM-DD` và khung giờ `HH:mm` (`startTime < endTime`).
+  /// 2. Thời khóa biểu (lịch cố định, lịch riêng, điều chỉnh, lịch thi qua `ClassScheduleResolver`).
+  /// 3. Các `StudyTask` cũ đang có `hasScheduledTime` và chưa hoàn thành.
+  /// 4. Các `ScheduledStudySession` đã được xác nhận (`planned` / `in_progress`).
+  /// 5. Các phiên `StudySession` đang diễn ra (`isActiveOrPending`) nếu có khung giờ dự kiến.
+  ConflictCheckResult checkScheduledSessionConflict({
+    required ScheduledStudySession candidate,
+    required List<ClassSchedule> fixedSchedules,
+    required List<ClassScheduleOccurrence> occurrences,
+    List<StudyTask> existingTasks = const [],
+    List<ScheduledStudySession> confirmedSessions = const [],
+    List<StudySession> activeStudySessions = const [],
+    List<PersonalTimeBlock> personalTimeBlocks = const [],
+    String? ignoreScheduledSessionId,
+  }) {
+    if (!ScheduledStudySession.isValidDateKey(candidate.scheduledDate)) {
+      return ConflictCheckResult.conflict(
+        type: ConflictType.scheduledSession,
+        conflictingTitle: 'Ngày học không hợp lệ',
+        conflictingTimeRange: candidate.scheduledDate,
+        message: 'Ngày học "${candidate.scheduledDate}" không đúng định dạng YYYY-MM-DD.',
+      );
+    }
+
+    final candDate = DateTime.parse(candidate.scheduledDate);
+    final baseConflict = checkTaskConflict(
+      taskDate: candDate,
+      startTime: candidate.startTime,
+      endTime: candidate.endTime,
+      fixedSchedules: fixedSchedules,
+      occurrences: occurrences,
+      existingTasks: existingTasks,
+    );
+    if (baseConflict.hasConflict) {
+      return baseConflict;
+    }
+
+    final candStart = parseTimeToMinutes(candidate.startTime)!;
+    final candEnd = parseTimeToMinutes(candidate.endTime)!;
+
+    for (final existing in confirmedSessions) {
+      if (ignoreScheduledSessionId != null &&
+          existing.id == ignoreScheduledSessionId) {
+        continue;
+      }
+      if (!existing.status.isActive) continue;
+      if (existing.scheduledDate != candidate.scheduledDate) continue;
+
+      final exStart = parseTimeToMinutes(existing.startTime);
+      final exEnd = parseTimeToMinutes(existing.endTime);
+      if (exStart == null || exEnd == null) continue;
+
+      if (isOverlapping(candStart, candEnd, exStart, exEnd)) {
+        return ConflictCheckResult.conflict(
+          type: ConflictType.scheduledSession,
+          conflictingTitle: 'Buổi học dự kiến (${existing.startTime} - ${existing.endTime})',
+          conflictingTimeRange: '${existing.startTime} - ${existing.endTime}',
+          message:
+              'Trùng khung giờ với buổi học dự kiến đã xác nhận (${existing.startTime} - ${existing.endTime}).',
+        );
+      }
+    }
+
+    for (final active in activeStudySessions) {
+      if (!active.status.isActiveOrPending) continue;
+      if (active.studyDate != candidate.scheduledDate) continue;
+      final localStart = active.startedAt.toLocal();
+      final actStart = localStart.hour * 60 + localStart.minute;
+      final spanMinutes = active.plannedStudyMinutes > 0
+          ? active.plannedStudyMinutes
+          : 30;
+      final actEnd = (actStart + spanMinutes).clamp(actStart + 1, 1440);
+
+      if (isOverlapping(candStart, candEnd, actStart, actEnd)) {
+        return ConflictCheckResult.conflict(
+          type: ConflictType.scheduledSession,
+          conflictingTitle: active.subjectNameSnapshot,
+          conflictingTimeRange: candidate.scheduledDate,
+          message:
+              'Trùng với phiên học đang diễn ra môn "${active.subjectNameSnapshot}".',
+        );
+      }
+    }
+
+    for (final block in personalTimeBlocks) {
+      if (block.date != candidate.scheduledDate) continue;
+      final bStart = parseTimeToMinutes(block.startTime);
+      final bEnd = parseTimeToMinutes(block.endTime);
+      if (bStart == null || bEnd == null) continue;
+      if (isOverlapping(candStart, candEnd, bStart, bEnd)) {
+        return ConflictCheckResult.conflict(
+          type: ConflictType.personalTimeBlock,
+          conflictingTitle: block.title,
+          conflictingTimeRange: '${block.startTime} - ${block.endTime}',
+          message:
+              'Trùng khoảng thời gian bận "${block.title}" (${block.startTime} - ${block.endTime}).',
+        );
+      }
+    }
+
+    return const ConflictCheckResult.noConflict();
+  }
+
+  /// Kiểm tra lại toàn bộ danh sách buổi học đề xuất ngay trước khi người dùng xác nhận lưu (G9.0.2).
+  /// Nếu bất kỳ buổi học nào bị xung đột do lịch nền thay đổi hoặc trùng nhau nội bộ, trả về chi tiết xung đột.
+  Map<String, ConflictCheckResult> validateProposalConflicts({
+    required SmartTimetableProposal proposal,
+    required List<ClassSchedule> fixedSchedules,
+    required List<ClassScheduleOccurrence> occurrences,
+    List<StudyTask> existingTasks = const [],
+    List<ScheduledStudySession> confirmedSessions = const [],
+    List<StudySession> activeStudySessions = const [],
+    List<PersonalTimeBlock> personalTimeBlocks = const [],
+  }) {
+    final conflicts = <String, ConflictCheckResult>{};
+    final accumulated = List<ScheduledStudySession>.from(confirmedSessions);
+
+    for (final item in proposal.proposedSessions) {
+      final result = checkScheduledSessionConflict(
+        candidate: item.session,
+        fixedSchedules: fixedSchedules,
+        occurrences: occurrences,
+        existingTasks: existingTasks,
+        confirmedSessions: accumulated,
+        activeStudySessions: activeStudySessions,
+        personalTimeBlocks: personalTimeBlocks,
+      );
+      if (result.hasConflict) {
+        conflicts[item.session.id] = result;
+      } else {
+        accumulated.add(item.session);
+      }
+    }
+
+    return conflicts;
   }
 }

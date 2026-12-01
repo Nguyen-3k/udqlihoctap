@@ -20,6 +20,12 @@ enum TaskStatus {
     Icons.check_circle_rounded,
     AppColors.statusCompleted,
     AppColors.statusCompletedBg,
+  ),
+  archivedOverdue(
+    'Quá hạn (>7 ngày)',
+    Icons.inventory_2_outlined,
+    AppColors.error,
+    AppColors.errorContainer,
   );
 
   final String label;

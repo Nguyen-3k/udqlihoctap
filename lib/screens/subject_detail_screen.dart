@@ -97,8 +97,11 @@ class _SubjectDetailScreenState extends State<SubjectDetailScreen> {
     final progress = totalCount > 0 ? (completedCount / totalCount) : 0.0;
     final percentInt = (progress * 100).toInt();
 
-    // Lọc theo trạng thái nếu người dùng chọn chip lọc
+    // Lọc theo trạng thái nếu người dùng chọn chip lọc (ẩn task đã archive quá hạn >7 ngày)
     final filteredTasks = subjectTasks.where((task) {
+      if (task.isArchivedOverdue) {
+        return false;
+      }
       if (_filterStatus != null && task.status != _filterStatus) {
         return false;
       }

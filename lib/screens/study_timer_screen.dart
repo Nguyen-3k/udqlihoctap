@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../models/scheduled_study_session.dart';
 import '../models/study_session.dart';
 import '../models/study_task.dart';
 import '../models/subject.dart';
@@ -23,6 +24,7 @@ class StudyTimerScreen extends StatefulWidget {
   final UserProfile userProfile;
   final Subject? initialSubject;
   final StudyTask? initialTask;
+  final ScheduledStudySession? initialScheduledSession;
   final VoidCallback? onRequestRecovery;
 
   const StudyTimerScreen({
@@ -33,6 +35,7 @@ class StudyTimerScreen extends StatefulWidget {
     this.userProfile = const UserProfile(),
     this.initialSubject,
     this.initialTask,
+    this.initialScheduledSession,
     this.onRequestRecovery,
   });
 
@@ -89,10 +92,12 @@ class _StudyTimerScreenState extends State<StudyTimerScreen> {
 
     // Chỉ chấp nhận initialTask nếu công việc còn tồn tại hợp lệ trong danh sách hiện tại
     final liveTasks = _validSelectableTasks;
+    final targetTaskId =
+        widget.initialTask?.id ?? widget.initialScheduledSession?.taskId;
     StudyTask? validInitialTask;
-    if (widget.initialTask != null) {
+    if (targetTaskId != null) {
       validInitialTask = liveTasks
-          .where((t) => t.id == widget.initialTask!.id)
+          .where((t) => t.id == targetTaskId)
           .firstOrNull;
     }
 
@@ -100,9 +105,29 @@ class _StudyTimerScreenState extends State<StudyTimerScreen> {
       _startMode = _StartMode.byTask;
       _selectedTask = validInitialTask;
       _selectedSubject = _resolveSubjectForTask(validInitialTask);
+    } else if (widget.initialScheduledSession != null) {
+      _startMode = _StartMode.bySubject;
+      _selectedSubject =
+          widget.subjects
+              .where((s) => s.id == widget.initialScheduledSession!.subjectId)
+              .firstOrNull ??
+          _resolveInitialSubject();
     } else {
       _startMode = _StartMode.bySubject;
       _selectedSubject = _resolveInitialSubject();
+    }
+
+    if (widget.initialScheduledSession != null &&
+        widget.initialScheduledSession!.durationMinutes > 0) {
+      final targetMins = widget.initialScheduledSession!.durationMinutes.clamp(
+        5,
+        240,
+      );
+      _plannedStudyMinutes = targetMins;
+      if (!_quickPlannedStudyOptions.contains(targetMins)) {
+        _isCustomPlannedDuration = true;
+        _customStudyController.text = '$targetMins';
+      }
     }
   }
 
@@ -221,6 +246,7 @@ class _StudyTimerScreenState extends State<StudyTimerScreen> {
       await widget.timerEngine.startSession(
         subject: subjectToStart,
         task: taskToStart,
+        scheduledSessionId: widget.initialScheduledSession?.id,
         sessionMode: _resolveSessionMode(),
         plannedStudyMinutes: safeStudyMins,
         plannedBreakMinutes: safeBreakMins,

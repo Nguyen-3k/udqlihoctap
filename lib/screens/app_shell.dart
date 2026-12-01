@@ -5,7 +5,11 @@ import 'package:flutter/material.dart';
 import '../models/alarm_state.dart';
 import '../models/class_schedule.dart';
 import '../models/class_schedule_occurrence.dart';
+import '../models/personal_time_block.dart';
+import '../models/scheduled_study_session.dart';
+import '../models/smart_timetable_proposal.dart';
 import '../models/study_activity.dart';
+import '../models/study_availability_config.dart';
 import '../models/study_session.dart';
 import '../models/study_streak.dart';
 import '../models/study_task.dart';
@@ -15,14 +19,21 @@ import '../models/task_status.dart';
 import '../models/understanding_level.dart';
 import '../models/user_profile.dart';
 import '../database/database_helper.dart';
+import '../repositories/flexible_schedule_repository.dart';
 import '../repositories/profile_repository.dart';
 import '../repositories/schedule_repository.dart';
+import '../repositories/scheduled_session_repository.dart';
 import '../repositories/session_repository.dart';
 import '../repositories/subject_repository.dart';
 import '../repositories/task_repository.dart';
+import '../services/ai/exam_pilot_ai_assistant_service.dart';
 import '../services/backup_service.dart';
+import '../services/overdue_task_service.dart';
+import '../widgets/overdue_task_center_sheet.dart';
 import '../services/class_schedule_resolver.dart';
+import '../services/scheduled_session_progress_service.dart';
 import '../services/session_storage.dart';
+import '../services/smart_timetable_save_coordinator.dart';
 import '../services/study_notification_coordinator.dart';
 import '../services/study_timer_engine.dart';
 import '../theme/app_colors.dart';
@@ -30,13 +41,11 @@ import '../services/web_storage.dart';
 import '../widgets/active_alarm_banner.dart';
 import '../widgets/backup_dialogs.dart';
 import '../widgets/floating_mini_timer_bar.dart';
-import '../widgets/image_timetable_import_dialog.dart';
-import '../widgets/schedule_form_dialog.dart';
 import '../widgets/study_recovery_dialog.dart';
 import '../widgets/task_assessment_dialog.dart';
 import '../widgets/task_detail_sheet.dart';
 import '../widgets/task_form_dialog.dart';
-import '../widgets/timetable_import_dialog.dart';
+import 'ai_assistant_screen.dart';
 import 'overview_screen.dart';
 import 'plan_screen.dart';
 import 'profile_screen.dart';
@@ -88,6 +97,13 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
   late final ProfileRepository _profileRepository;
   late final SessionRepository _sessionRepository;
   late final ScheduleRepository _scheduleRepository;
+  late final ScheduledSessionRepository _scheduledSessionRepository;
+  late final FlexibleScheduleRepository _flexibleScheduleRepository;
+  late final SmartTimetableSaveCoordinator _smartTimetableSaveCoordinator;
+  final OverdueTaskService _overdueTaskService = OverdueTaskService();
+  List<StudyTask> _overdue12hReminders = [];
+  final ScheduledSessionProgressService _scheduledSessionProgressService =
+      const ScheduledSessionProgressService();
 
   // Danh mục môn học đồng bộ từ SQLite hoặc Web preview
   List<Subject> _subjects = [];
@@ -100,6 +116,14 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
 
   // Danh sách buổi học theo ngày cụ thể (Phase 6D)
   List<ClassScheduleOccurrence> _occurrences = [];
+
+  // Danh sách buổi học dự kiến Smart Timetable (G9.0)
+  List<ScheduledStudySession> _scheduledSessions = [];
+
+  // Cấu hình thời gian học linh hoạt & khoảng bận cá nhân
+  StudyAvailabilityConfig _studyAvailabilityConfig =
+      const StudyAvailabilityConfig();
+  List<PersonalTimeBlock> _personalTimeBlocks = [];
 
   // Bộ phân giải lịch học hợp nhất (Phase 6D)
   final ClassScheduleResolver _scheduleResolver = const ClassScheduleResolver();
@@ -146,6 +170,17 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
     _scheduleRepository =
         widget.scheduleRepository ??
         ScheduleRepository(useWebPreview: _taskRepository.isWebPreview);
+    _scheduledSessionRepository = ScheduledSessionRepository(
+      useWebPreview: _taskRepository.isWebPreview,
+    );
+    _flexibleScheduleRepository = FlexibleScheduleRepository(
+      useWebPreview: _taskRepository.isWebPreview,
+    );
+    _smartTimetableSaveCoordinator = SmartTimetableSaveCoordinator(
+      repository: _scheduledSessionRepository,
+      subjectRepository: _subjectRepository,
+      taskRepository: _taskRepository,
+    );
     _ownsTimerEngine = widget.timerEngine == null;
     _timerEngine =
         widget.timerEngine ??
@@ -171,6 +206,8 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
       subjectRepository: _subjectRepository,
       profileRepository: _profileRepository,
       scheduleRepository: _scheduleRepository,
+      scheduledSessionRepository: _scheduledSessionRepository,
+      flexibleScheduleRepository: _flexibleScheduleRepository,
       dbHelper: _taskRepository.isWebPreview ? null : DatabaseHelper.instance,
     );
     _loadData();
@@ -208,9 +245,15 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
     if (!mounted) return;
     try {
       final refreshed = await _sessionRepository.getAllSessions();
+      final refreshedScheduled = await _scheduledSessionProgressService
+          .syncWithStudySessions(
+            repository: _scheduledSessionRepository,
+            studySessions: refreshed,
+          );
       if (!mounted) return;
       setState(() {
         _sessions = refreshed;
+        _scheduledSessions = refreshedScheduled;
       });
     } catch (e) {
       debugPrint('Lỗi đồng bộ danh sách phiên học: $e');
@@ -287,6 +330,11 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
       final sessionsFuture = _sessionRepository.getAllSessions();
       final schedulesFuture = _scheduleRepository.getAllSchedules();
       final occurrencesFuture = _scheduleRepository.getAllOccurrences();
+      final scheduledSessionsFuture = _scheduledSessionRepository
+          .getAllSessions();
+      final availabilityFuture = _flexibleScheduleRepository
+          .getAvailabilityConfig();
+      final timeBlocksFuture = _flexibleScheduleRepository.getAllTimeBlocks();
 
       final results = await Future.wait([
         subjectsFuture,
@@ -297,15 +345,31 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
         sessionsFuture,
         schedulesFuture,
         occurrencesFuture,
+        scheduledSessionsFuture,
+        availabilityFuture,
+        timeBlocksFuture,
       ]);
       final loadedSubjects = results[0] as List<Subject>;
-      final loadedTasks = results[1] as List<StudyTask>;
+      var loadedTasks = results[1] as List<StudyTask>;
+      final archivedNow = await _overdueTaskService.archiveExpiredOverdueTasks(
+        loadedTasks,
+        _taskRepository,
+      );
+      if (archivedNow.isNotEmpty) {
+        loadedTasks = await _taskRepository.getAllTasks();
+      }
+      final reminders12h = _overdueTaskService.findTasksNeeding12hReminder(
+        loadedTasks,
+      );
       final loadedActiveDates = results[2] as Set<String>;
       final loadedActivities = results[3] as List<StudyActivity>;
       final loadedProfile = results[4] as UserProfile;
       var loadedSessions = results[5] as List<StudySession>;
       final loadedSchedules = results[6] as List<ClassSchedule>;
       final loadedOccurrences = results[7] as List<ClassScheduleOccurrence>;
+      final loadedScheduledSessions = results[8] as List<ScheduledStudySession>;
+      final loadedAvailability = results[9] as StudyAvailabilityConfig;
+      final loadedTimeBlocks = results[10] as List<PersonalTimeBlock>;
 
       if (!_hasCheckedInitialRecovery) {
         _hasCheckedInitialRecovery = true;
@@ -323,12 +387,16 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
       setState(() {
         _subjects = loadedSubjects;
         _tasks = loadedTasks;
+        _overdue12hReminders = reminders12h;
         _activeDates = loadedActiveDates;
         _activities = loadedActivities;
         _userProfile = loadedProfile;
         _sessions = loadedSessions;
         _schedules = loadedSchedules;
         _occurrences = loadedOccurrences;
+        _scheduledSessions = loadedScheduledSessions;
+        _studyAvailabilityConfig = loadedAvailability;
+        _personalTimeBlocks = loadedTimeBlocks;
         _isLoading = false;
       });
       widget.onThemeModeChanged?.call(loadedProfile.flutterThemeMode);
@@ -730,6 +798,191 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
     }
   }
 
+  Future<SmartTimetableConfirmResult> _handleConfirmSmartTimetable(
+    List<ProposedStudySession> sessions,
+    bool replaceExistingSmartPlanned, {
+    Subject? newSubject,
+    StudyTask? newTask,
+  }) async {
+    final result = await _smartTimetableSaveCoordinator.confirmAndSave(
+      selectedProposals: sessions,
+      replaceExistingSmartPlanned: replaceExistingSmartPlanned,
+      newSubject: newSubject,
+      newTask: newTask,
+      loadFreshContext: () async {
+        final freshTasks = await _taskRepository.getAllTasks();
+        final freshSchedules = await _scheduleRepository.getAllSchedules();
+        final freshOccurrences = await _scheduleRepository.getAllOccurrences();
+        final freshConfirmed = await _scheduledSessionRepository
+            .getAllSessions();
+        final freshStudySessions = await _sessionRepository.getAllSessions();
+        final freshTimeBlocks = await _flexibleScheduleRepository
+            .getAllTimeBlocks();
+        return SmartTimetableFreshContext(
+          tasks: freshTasks,
+          fixedSchedules: freshSchedules,
+          occurrences: freshOccurrences,
+          confirmedSessions: freshConfirmed,
+          studySessions: freshStudySessions,
+          personalTimeBlocks: freshTimeBlocks,
+        );
+      },
+    );
+    if (result.succeeded) {
+      await _loadData();
+    }
+    return result;
+  }
+
+  Future<void> _handleUpdateStudyAvailability(
+    StudyAvailabilityConfig config,
+  ) async {
+    try {
+      await _flexibleScheduleRepository.saveAvailabilityConfig(config);
+      if (!mounted) return;
+      setState(() {
+        _studyAvailabilityConfig = config;
+      });
+    } catch (e) {
+      if (mounted) {
+        _showNotification('Lỗi lưu thời gian học linh hoạt: $e', isError: true);
+      }
+    }
+  }
+
+  Future<void> _handleAddPersonalTimeBlock(PersonalTimeBlock block) async {
+    try {
+      await _flexibleScheduleRepository.upsertTimeBlock(block);
+      final updated = await _flexibleScheduleRepository.getAllTimeBlocks();
+      if (!mounted) return;
+      setState(() {
+        _personalTimeBlocks = updated;
+      });
+      _showNotification('Đã thêm khoảng thời gian bận.');
+    } catch (e) {
+      if (mounted) {
+        _showNotification('Lỗi thêm khoảng thời gian bận: $e', isError: true);
+      }
+    }
+  }
+
+  Future<void> _handleDeletePersonalTimeBlock(PersonalTimeBlock block) async {
+    try {
+      await _flexibleScheduleRepository.deleteTimeBlock(block.id);
+      final updated = await _flexibleScheduleRepository.getAllTimeBlocks();
+      if (!mounted) return;
+      setState(() {
+        _personalTimeBlocks = updated;
+      });
+      _showNotification('Đã xóa khoảng thời gian bận.');
+    } catch (e) {
+      if (mounted) {
+        _showNotification('Lỗi xóa khoảng thời gian bận: $e', isError: true);
+      }
+    }
+  }
+
+  void _dismissOverdueReminder(StudyTask task) {
+    _overdueTaskService.markReminded(task);
+    setState(() {
+      _overdue12hReminders.removeWhere((t) => t.id == task.id);
+    });
+  }
+
+  Future<void> _openOverdueCenter() async {
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (ctx) => OverdueTaskCenterScreen(
+          archivedTasks: _tasks.where((t) => t.isArchivedOverdue).toList(),
+          sessions: _sessions,
+          onRestoreTask: (task) async {
+            final restored = _overdueTaskService.buildRestoredTask(
+              task,
+              sessions: _sessions,
+            );
+            await _taskRepository.updateTask(restored);
+            _overdueTaskService.clearReminderRecord(task.id);
+            await _loadData();
+            if (ctx.mounted) Navigator.pop(ctx);
+            _showNotification('Đã khôi phục công việc "${task.title}".');
+          },
+          onRescheduleDeadline: (task, newDeadline) async {
+            final restored = _overdueTaskService.buildRestoredTask(
+              task,
+              sessions: _sessions,
+              newDeadline: newDeadline,
+            );
+            await _taskRepository.updateTask(restored);
+            _overdueTaskService.clearReminderRecord(task.id);
+            await _loadData();
+            if (ctx.mounted) Navigator.pop(ctx);
+            _showNotification('Đã đặt hạn mới cho "${task.title}".');
+          },
+          onStartStudyTimer: (task) {
+            Navigator.pop(ctx);
+            _handleStartStudyWithTask(task);
+          },
+          onMarkCompleted: (task) async {
+            final completed = task.copyWith(status: TaskStatus.completed);
+            await _taskRepository.updateTask(completed);
+            _overdueTaskService.clearReminderRecord(task.id);
+            await _loadData();
+            if (ctx.mounted) Navigator.pop(ctx);
+            _showNotification('Đã hoàn thành "${task.title}".');
+          },
+          onDeletePermanently: (task) async {
+            await _taskRepository.deleteTask(task.id);
+            _overdueTaskService.clearReminderRecord(task.id);
+            await _loadData();
+            if (ctx.mounted) Navigator.pop(ctx);
+            _showNotification('Đã xóa vĩnh viễn "${task.title}".');
+          },
+        ),
+      ),
+    );
+  }
+
+  void _openAiAssistant() {
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (ctx) => AiAssistantScreen(
+          dataSnapshot: AiAssistantDataSnapshot(
+            tasks: _tasks,
+            subjects: _subjects,
+            schedules: _schedules,
+            occurrences: _occurrences,
+            confirmedSessions: _scheduledSessions,
+            studySessions: _sessions,
+            activities: _activities,
+            userProfile: _userProfile,
+            studyStreak: StudyStreak.fromSessions(_sessions),
+            studyAvailability: _studyAvailabilityConfig,
+            personalTimeBlocks: _personalTimeBlocks,
+          ),
+          onConfirmSmartTimetable: _handleConfirmSmartTimetable,
+          onConfirmSmartTimetableWithDrafts: _handleConfirmSmartTimetable,
+          onConfirmAddTimeBlock: _handleAddPersonalTimeBlock,
+        ),
+      ),
+    );
+  }
+
+  Future<void> _handleDeleteScheduledSession(
+    ScheduledStudySession session,
+  ) async {
+    try {
+      await _scheduledSessionRepository.deleteSession(session.id);
+      await _loadData();
+      if (mounted) {
+        _showNotification('Đã xóa buổi học dự kiến.');
+      }
+    } catch (e) {
+      if (mounted) {
+        _showNotification('Lỗi khi xóa buổi học dự kiến: $e', isError: true);
+      }
+    }
+  }
+
   int _getVerifiedSecondsForTask(String taskId) {
     if (taskId.isEmpty) return 0;
     return _sessions
@@ -958,6 +1211,7 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
   Future<void> _openStudyTimer({
     Subject? initialSubject,
     StudyTask? initialTask,
+    ScheduledStudySession? initialScheduledSession,
   }) async {
     if (_timerEngine.hasPendingRecovery) {
       await _maybeShowRecoveryDialog();
@@ -973,9 +1227,24 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
           userProfile: _userProfile,
           initialSubject: initialSubject,
           initialTask: initialTask,
+          initialScheduledSession: initialScheduledSession,
           onRequestRecovery: _maybeShowRecoveryDialog,
         ),
       ),
+    );
+  }
+
+  void _handleStartStudyFromScheduled(ScheduledStudySession session) {
+    final matchingSubject = _subjects
+        .where((s) => s.id == session.subjectId)
+        .firstOrNull;
+    final matchingTask = session.taskId == null
+        ? null
+        : _tasks.where((t) => t.id == session.taskId).firstOrNull;
+    _openStudyTimer(
+      initialSubject: matchingSubject,
+      initialTask: matchingTask,
+      initialScheduledSession: session,
     );
   }
 
@@ -1378,52 +1647,6 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
     );
   }
 
-  // --- THAO TÁC LỊCH HỌC & CÔNG VIỆC TRÊN LỊCH CÁ NHÂN (PHASE 7A.2) ---
-
-  void _openAddScheduleDialog() {
-    showDialog(
-      context: context,
-      builder: (ctx) => ScheduleFormDialog(
-        subjects: _subjects,
-        existingSchedules: _schedules,
-        onSave: (newSchedule) => _addSchedule(newSchedule),
-      ),
-    );
-  }
-
-  void _openImportScheduleDialog() {
-    showDialog(
-      context: context,
-      builder: (ctx) => TimetableImportDialog(
-        subjects: _subjects,
-        existingSchedules: _schedules,
-        onImport: ({required schedules, required newSubjects}) async {
-          await _handleImportSchedules(
-            schedules: schedules,
-            newSubjects: newSubjects,
-          );
-        },
-      ),
-    );
-  }
-
-  void _openImageImportScheduleDialog() {
-    showDialog(
-      context: context,
-      builder: (ctx) => ImageTimetableImportDialog(
-        subjects: _subjects,
-        existingSchedules: _schedules,
-        onImportOccurrences: _handleImportOccurrences,
-        onImport: ({required schedules, required newSubjects}) async {
-          await _handleImportSchedules(
-            schedules: schedules,
-            newSubjects: newSubjects,
-          );
-        },
-      ),
-    );
-  }
-
   static bool _hasPromptedNotification = false;
   static bool _hasDismissedNotificationPrompt = false;
 
@@ -1486,145 +1709,6 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
           ),
         ],
       ),
-    );
-  }
-
-  void _openPlanActionMenu() {
-    showModalBottomSheet<void>(
-      context: context,
-      backgroundColor: context.surfaceColor,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-      ),
-      builder: (ctx) {
-        return SafeArea(
-          child: Padding(
-            padding: const EdgeInsets.symmetric(vertical: 16, horizontal: 8),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 16,
-                    vertical: 4,
-                  ),
-                  child: Text(
-                    'Thao tác lịch & công việc',
-                    style: TextStyle(
-                      fontSize: 16,
-                      fontWeight: FontWeight.bold,
-                      color: ctx.textPrimaryColor,
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 8),
-                ListTile(
-                  leading: Container(
-                    padding: const EdgeInsets.all(8),
-                    decoration: BoxDecoration(
-                      color: ctx.primaryContainerColor,
-                      shape: BoxShape.circle,
-                    ),
-                    child: const Icon(
-                      Icons.add_task_rounded,
-                      color: AppColors.primary,
-                      size: 20,
-                    ),
-                  ),
-                  title: const Text(
-                    'Thêm công việc mới',
-                    style: TextStyle(fontWeight: FontWeight.w600),
-                  ),
-                  subtitle: const Text(
-                    'Tạo bài tập, nhiệm vụ học tập có hạn chót hoặc khung giờ cụ thể',
-                  ),
-                  onTap: () {
-                    Navigator.of(ctx).pop();
-                    _openTaskForm();
-                  },
-                ),
-                ListTile(
-                  leading: Container(
-                    padding: const EdgeInsets.all(8),
-                    decoration: BoxDecoration(
-                      color: ctx.primaryContainerColor,
-                      shape: BoxShape.circle,
-                    ),
-                    child: const Icon(
-                      Icons.calendar_today_rounded,
-                      color: AppColors.primary,
-                      size: 20,
-                    ),
-                  ),
-                  title: const Text(
-                    'Thêm lịch học tuần',
-                    style: TextStyle(fontWeight: FontWeight.w600),
-                  ),
-                  subtitle: const Text(
-                    'Lập thời khóa biểu cố định lặp lại hàng tuần',
-                  ),
-                  onTap: () {
-                    Navigator.of(ctx).pop();
-                    _openAddScheduleDialog();
-                  },
-                ),
-                const Divider(indent: 16, endIndent: 16),
-                ListTile(
-                  leading: Container(
-                    padding: const EdgeInsets.all(8),
-                    decoration: BoxDecoration(
-                      color: Colors.blue.withValues(alpha: 0.15),
-                      shape: BoxShape.circle,
-                    ),
-                    child: const Icon(
-                      Icons.document_scanner_rounded,
-                      color: AppColors.primaryHover,
-                      size: 20,
-                    ),
-                  ),
-                  title: const Text(
-                    'Nhập thời khóa biểu từ ảnh (Gemini AI)',
-                    style: TextStyle(fontWeight: FontWeight.w600),
-                  ),
-                  subtitle: const Text(
-                    'Quét và nhận diện tự động từ ảnh chụp hoặc ảnh màn hình',
-                  ),
-                  onTap: () {
-                    Navigator.of(ctx).pop();
-                    _openImageImportScheduleDialog();
-                  },
-                ),
-                ListTile(
-                  leading: Container(
-                    padding: const EdgeInsets.all(8),
-                    decoration: BoxDecoration(
-                      color: Colors.teal.withValues(alpha: 0.15),
-                      shape: BoxShape.circle,
-                    ),
-                    child: const Icon(
-                      Icons.upload_file_rounded,
-                      color: Colors.teal,
-                      size: 20,
-                    ),
-                  ),
-                  title: const Text(
-                    'Nhập thời khóa biểu từ Excel/CSV',
-                    style: TextStyle(fontWeight: FontWeight.w600),
-                  ),
-                  subtitle: const Text(
-                    'Nạp file bảng tính danh sách môn học và lịch học',
-                  ),
-                  onTap: () {
-                    Navigator.of(ctx).pop();
-                    _openImportScheduleDialog();
-                  },
-                ),
-              ],
-            ),
-          ),
-        );
-      },
     );
   }
 
@@ -1788,21 +1872,27 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
       floatingActionButton:
           (!_isLoading && (_selectedIndex == 0 || _selectedIndex == 1))
           ? FloatingActionButton(
-              key: const ValueKey('app_shell_fab'),
+              key: ValueKey(
+                _selectedIndex == 1 ? 'ai_assistant_fab' : 'app_shell_fab',
+              ),
               onPressed: () {
                 if (_selectedIndex == 1) {
-                  _openPlanActionMenu();
+                  _openAiAssistant();
                 } else {
                   _openTaskForm();
                 }
               },
+              shape: const CircleBorder(),
               backgroundColor: AppColors.primary,
               foregroundColor: Colors.white,
-              elevation: 2,
+              elevation: _selectedIndex == 1 ? 4 : 2,
               tooltip: _selectedIndex == 1
-                  ? 'Thao tác lịch & công việc'
+                  ? 'Hỏi ExamPilot AI'
                   : 'Thêm công việc',
-              child: const Icon(Icons.add, size: 24),
+              child: Icon(
+                _selectedIndex == 1 ? Icons.smart_toy_rounded : Icons.add,
+                size: _selectedIndex == 1 ? 26 : 24,
+              ),
             )
           : null,
       bottomNavigationBar: Column(
@@ -1967,6 +2057,12 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
         onGoToProfile: () => setState(() => _selectedIndex = 4),
         onStartStudy: _handleStartStudyWithTask,
         onReschedule: _handleRescheduleTask,
+        onOpenAiAssistant: _openAiAssistant,
+        overdue12hReminders: _overdue12hReminders,
+        archivedOverdueCount:
+            _tasks.where((t) => t.isArchivedOverdue).length,
+        onOpenOverdueCenter: _openOverdueCenter,
+        onDismissOverdueReminder: _dismissOverdueReminder,
       ),
       PlanScreen(
         initialTab: PlanTab.calendar,
@@ -1989,6 +2085,14 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
         onImportSchedules: _handleImportSchedules,
         onImportOccurrences: _handleImportOccurrences,
         onSaveExamPlanTasks: _handleSaveExamPlanTasks,
+        scheduledSessions: _scheduledSessions,
+        dailyStudyLimitMinutes: _userProfile.dailyStudyLimitMinutes,
+        studyAvailabilityConfig: _studyAvailabilityConfig,
+        personalTimeBlocks: _personalTimeBlocks,
+        onOpenAiAssistant: _openAiAssistant,
+        onConfirmSmartTimetable: _handleConfirmSmartTimetable,
+        onDeleteScheduledSession: _handleDeleteScheduledSession,
+        onStartStudyFromScheduled: _handleStartStudyFromScheduled,
       ),
       SubjectsScreen(
         subjects: _subjects,
@@ -2047,6 +2151,11 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
           onResetSampleData: _resetSampleData,
           onResetAllData: _resetAllData,
           onResetSelectedData: _handleResetSelectedData,
+          studyAvailabilityConfig: _studyAvailabilityConfig,
+          personalTimeBlocks: _personalTimeBlocks,
+          onUpdateStudyAvailability: _handleUpdateStudyAvailability,
+          onAddPersonalTimeBlock: _handleAddPersonalTimeBlock,
+          onDeletePersonalTimeBlock: _handleDeletePersonalTimeBlock,
         ),
       ),
     ];

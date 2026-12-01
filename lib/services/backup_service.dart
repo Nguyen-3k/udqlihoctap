@@ -4,12 +4,17 @@ import 'package:sqflite/sqflite.dart';
 import '../database/database_helper.dart';
 import '../models/class_schedule.dart';
 import '../models/class_schedule_occurrence.dart';
+import '../models/personal_time_block.dart';
+import '../models/scheduled_study_session.dart';
 import '../models/study_activity.dart';
+import '../models/study_availability_config.dart';
 import '../models/study_task.dart';
 import '../models/subject.dart';
 import '../models/user_profile.dart';
+import '../repositories/flexible_schedule_repository.dart';
 import '../repositories/profile_repository.dart';
 import '../repositories/schedule_repository.dart';
+import '../repositories/scheduled_session_repository.dart';
 import '../repositories/subject_repository.dart';
 import '../repositories/task_repository.dart';
 import 'backup_storage.dart';
@@ -24,6 +29,7 @@ class BackupPreview {
   final int totalActivities;
   final int totalSchedules;
   final int totalOccurrences;
+  final int totalScheduledSessions;
   final String userName;
   final double weeklyTargetHours;
   final int weeklyTargetTasks;
@@ -38,6 +44,7 @@ class BackupPreview {
     required this.totalActivities,
     this.totalSchedules = 0,
     this.totalOccurrences = 0,
+    this.totalScheduledSessions = 0,
     required this.userName,
     required this.weeklyTargetHours,
     required this.weeklyTargetTasks,
@@ -84,6 +91,8 @@ class BackupService {
   final SubjectRepository subjectRepository;
   final ProfileRepository profileRepository;
   final ScheduleRepository? scheduleRepository;
+  final ScheduledSessionRepository? scheduledSessionRepository;
+  final FlexibleScheduleRepository? flexibleScheduleRepository;
   final DatabaseHelper? dbHelper;
 
   BackupService({
@@ -91,6 +100,8 @@ class BackupService {
     required this.subjectRepository,
     required this.profileRepository,
     this.scheduleRepository,
+    this.scheduledSessionRepository,
+    this.flexibleScheduleRepository,
     this.dbHelper,
   });
 
@@ -119,6 +130,15 @@ class BackupService {
     final occurrences = scheduleRepository != null
         ? await scheduleRepository!.getAllOccurrences()
         : <ClassScheduleOccurrence>[];
+    final scheduledSessions = scheduledSessionRepository != null
+        ? await scheduledSessionRepository!.getAllSessions()
+        : <ScheduledStudySession>[];
+    final availability = flexibleScheduleRepository != null
+        ? await flexibleScheduleRepository!.getAvailabilityConfig()
+        : null;
+    final timeBlocks = flexibleScheduleRepository != null
+        ? await flexibleScheduleRepository!.getAllTimeBlocks()
+        : <PersonalTimeBlock>[];
 
     final dataBlock = <String, dynamic>{
       'profile': profile.toMap(),
@@ -127,6 +147,10 @@ class BackupService {
       'activities': activities.map((a) => a.toMap()).toList(),
       'schedules': schedules.map((s) => s.toMap()).toList(),
       'occurrences': occurrences.map((o) => o.toMap()).toList(),
+      'scheduledSessions': scheduledSessions.map((s) => s.toMap()).toList(),
+      if (availability != null) 'studyAvailability': availability.toMap(),
+      if (flexibleScheduleRepository != null)
+        'personalTimeBlocks': timeBlocks.map((b) => b.toMap()).toList(),
     };
 
     final canonicalDataJson = jsonEncode(dataBlock);
@@ -144,6 +168,7 @@ class BackupService {
         'totalActivities': activities.length,
         'totalSchedules': schedules.length,
         'totalOccurrences': occurrences.length,
+        'totalScheduledSessions': scheduledSessions.length,
       },
       'data': dataBlock,
       'checksum': checksum,
@@ -355,6 +380,18 @@ class BackupService {
       }
     }
 
+    // Kiểm tra cấu trúc danh sách buổi học dự kiến (scheduledSessions) nếu có
+    final scheduledSessionsRaw = dataMap['scheduledSessions'] is List
+        ? (dataMap['scheduledSessions'] as List)
+        : const [];
+    for (final ss in scheduledSessionsRaw) {
+      if (ss is! Map) {
+        return const BackupValidationResult.failure(
+          'Dữ liệu buổi học dự kiến trong tệp bị lỗi định dạng.',
+        );
+      }
+    }
+
     // 7. Trích xuất thông tin xem trước (Preview)
     final profileMap = dataMap['profile'] is Map
         ? Map<String, dynamic>.from(dataMap['profile'] as Map)
@@ -378,6 +415,7 @@ class BackupService {
       totalActivities: activitiesRaw.length,
       totalSchedules: schedulesRaw.length,
       totalOccurrences: occurrencesRaw.length,
+      totalScheduledSessions: scheduledSessionsRaw.length,
       userName: userName,
       weeklyTargetHours: targetHours,
       weeklyTargetTasks: targetTasks,
@@ -432,6 +470,30 @@ class BackupService {
         )
         .toList();
 
+    final scheduledSessionsRaw = data['scheduledSessions'] is List
+        ? (data['scheduledSessions'] as List)
+        : const [];
+    final scheduledSessions = scheduledSessionsRaw
+        .whereType<Map>()
+        .map(
+          (m) => ScheduledStudySession.fromMap(Map<String, dynamic>.from(m)),
+        )
+        .toList();
+
+    final StudyAvailabilityConfig? restoredAvailability =
+        data['studyAvailability'] is Map
+        ? StudyAvailabilityConfig.fromMap(
+            Map<String, dynamic>.from(data['studyAvailability'] as Map),
+          )
+        : null;
+    final timeBlocksRaw = data['personalTimeBlocks'] is List
+        ? (data['personalTimeBlocks'] as List)
+        : const [];
+    final restoredTimeBlocks = timeBlocksRaw
+        .whereType<Map>()
+        .map((m) => PersonalTimeBlock.fromMap(Map<String, dynamic>.from(m)))
+        .toList();
+
     final rawProfile = data['profile'] is Map
         ? UserProfile.fromMap(Map<String, dynamic>.from(data['profile'] as Map))
         : const UserProfile();
@@ -458,13 +520,17 @@ class BackupService {
 
       // Sử dụng Transaction: Nếu bất kỳ bước nào thất bại, toàn bộ dữ liệu cũ được Rollback nguyên vẹn!
       await db.transaction((txn) async {
-        // Đảm bảo bảng class_schedules, class_schedule_occurrences và các cột v8, v11 của study_tasks tồn tại nếu DB chưa có
+        // Đảm bảo bảng class_schedules, class_schedule_occurrences, scheduled_sessions và các cột v8, v11 của study_tasks tồn tại nếu DB chưa có
         await DatabaseHelper.createClassSchedulesTable(txn);
         await DatabaseHelper.createScheduleOccurrencesTable(txn);
+        await DatabaseHelper.createScheduledSessionsTable(txn);
+        await DatabaseHelper.createFlexibleSchedulingTables(txn);
         await DatabaseHelper.upgradeTasksColumnsToV8(txn);
         await DatabaseHelper.upgradeTasksColumnsToV11(txn);
 
-        // Xóa dữ liệu cũ
+        // Xóa dữ liệu cũ (xóa bảng con có FK trước)
+        await txn.delete(DatabaseHelper.tableScheduledSessions);
+        await txn.delete(DatabaseHelper.tablePersonalTimeBlocks);
         await txn.delete(DatabaseHelper.tableTasks);
         await txn.delete(DatabaseHelper.tableActivities);
         await txn.delete(DatabaseHelper.tableSubjects);
@@ -517,6 +583,20 @@ class BackupService {
           );
         }
 
+        // Ghi dữ liệu buổi học dự kiến (scheduled_sessions) bảo đảm toàn vẹn khóa ngoại
+        final restoredTaskIds = tasks.map((t) => t.id).toSet();
+        for (final ss in scheduledSessions) {
+          if (!existingSubjectIds.contains(ss.subjectId)) continue;
+          final sanitized = (ss.taskId != null && !restoredTaskIds.contains(ss.taskId))
+              ? ss.copyWith(clearTaskId: true)
+              : ss;
+          await txn.insert(
+            DatabaseHelper.tableScheduledSessions,
+            sanitized.toMap(),
+            conflictAlgorithm: ConflictAlgorithm.replace,
+          );
+        }
+
         // Bảo đảm bảng user_profile có đủ cột v7 và ghi hồ sơ cá nhân
         await DatabaseHelper.upgradeProfileColumnsToV7(txn);
         await txn.insert(
@@ -524,6 +604,28 @@ class BackupService {
           profile.toMap(),
           conflictAlgorithm: ConflictAlgorithm.replace,
         );
+
+        if (restoredAvailability != null) {
+          await txn.insert(
+            DatabaseHelper.tableStudyAvailability,
+            {
+              DatabaseHelper.columnAvailabilityId: 'default_availability',
+              DatabaseHelper.columnAvailabilityJson:
+                  restoredAvailability.toJsonString(),
+              DatabaseHelper.columnAvailabilityUpdatedAt: DateTime.now()
+                  .toUtc()
+                  .toIso8601String(),
+            },
+            conflictAlgorithm: ConflictAlgorithm.replace,
+          );
+        }
+        for (final b in restoredTimeBlocks) {
+          await txn.insert(
+            DatabaseHelper.tablePersonalTimeBlocks,
+            b.toMap(),
+            conflictAlgorithm: ConflictAlgorithm.replace,
+          );
+        }
       });
     } else {
       // Chế độ Web Preview: Khôi phục qua bộ nhớ và Web Storage
@@ -532,6 +634,19 @@ class BackupService {
       if (scheduleRepository != null) {
         await scheduleRepository!.resetDefaultSchedules(schedules);
         await scheduleRepository!.resetDefaultOccurrences(occurrences);
+      }
+      if (scheduledSessionRepository != null) {
+        await scheduledSessionRepository!.replaceAllSessions(scheduledSessions);
+      }
+      if (flexibleScheduleRepository != null) {
+        if (restoredAvailability != null) {
+          await flexibleScheduleRepository!.saveAvailabilityConfig(
+            restoredAvailability,
+          );
+        }
+        await flexibleScheduleRepository!.replaceAllTimeBlocks(
+          restoredTimeBlocks,
+        );
       }
       for (final t in tasks) {
         await taskRepository.insertTask(t);

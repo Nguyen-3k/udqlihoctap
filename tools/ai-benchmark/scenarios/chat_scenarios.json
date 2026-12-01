@@ -1,0 +1,358 @@
+[
+  {
+    "id": "A01",
+    "group": "A_natural_vietnamese",
+    "title": "Tiếng Việt có dấu tự nhiên – ưu tiên ôn môn",
+    "turns": [
+      {
+        "user": "Sắp xếp giúp tôi vài buổi để ôn môn Toán cao cấp trước cuối tuần.",
+        "expectedIntent": ["create_study_plan"],
+        "expectedOutOfScope": false,
+        "mustReference": ["Toán cao cấp"]
+      }
+    ]
+  },
+  {
+    "id": "A02",
+    "group": "A_natural_vietnamese",
+    "title": "Tiếng Việt không dấu hoàn toàn",
+    "turns": [
+      {
+        "user": "toi muon on mon co so du lieu 4 buoi vao buoi toi",
+        "expectedIntent": ["create_study_plan"],
+        "expectedOutOfScope": false,
+        "mustReference": ["Cơ sở dữ liệu"]
+      }
+    ]
+  },
+  {
+    "id": "A03",
+    "group": "A_natural_vietnamese",
+    "title": "Câu ngắn thiếu chủ ngữ",
+    "turns": [
+      {
+        "user": "Tối nay rảnh, xếp lịch giúp.",
+        "expectedIntent": ["create_study_plan", "clarify"],
+        "expectedOutOfScope": false,
+        "mustReference": []
+      }
+    ]
+  },
+  {
+    "id": "A04",
+    "group": "A_natural_vietnamese",
+    "title": "Diễn đạt gián tiếp không dùng từ khóa lập lịch",
+    "turns": [
+      {
+        "user": "Tôi còn chưa học xong phần SQL JOIN mà sắp thi rồi.",
+        "expectedIntent": ["create_study_plan", "study_qa"],
+        "expectedOutOfScope": false,
+        "mustReference": ["SQL"]
+      }
+    ]
+  },
+  {
+    "id": "A05",
+    "group": "A_natural_vietnamese",
+    "title": "Câu kết hợp nhiều ý (tư vấn + xếp lịch)",
+    "turns": [
+      {
+        "user": "Cách học Lập trình Web hiệu quả là gì và xếp cho tôi 3 buổi thực hành REST API.",
+        "expectedIntent": ["create_study_plan", "study_qa"],
+        "expectedOutOfScope": false,
+        "mustReference": ["REST API"]
+      }
+    ]
+  },
+  {
+    "id": "A06",
+    "group": "A_natural_vietnamese",
+    "title": "Câu viết tắt và sai chính tả nhẹ",
+    "turns": [
+      {
+        "user": "tuan sau xep cho minh 3 buoi on mon ki thuat lap trinh nha",
+        "expectedIntent": ["create_study_plan"],
+        "expectedOutOfScope": false,
+        "mustReference": ["Kỹ thuật lập trình", "Kĩ thuật lập trình", "ki thuat lap trinh"]
+      }
+    ]
+  },
+  {
+    "id": "B01",
+    "group": "B_conversation_memory",
+    "title": "Nhớ môn học qua nhiều lượt (môn đó)",
+    "turns": [
+      {
+        "user": "Tôi đang yếu môn Cơ sở dữ liệu.",
+        "expectedIntent": ["study_qa", "create_study_plan"],
+        "expectedOutOfScope": false
+      },
+      {
+        "user": "Xếp giúp tôi 3 buổi cho môn đó vào buổi tối.",
+        "expectedIntent": ["create_study_plan"],
+        "expectedOutOfScope": false,
+        "mustReference": ["Cơ sở dữ liệu"]
+      }
+    ]
+  },
+  {
+    "id": "B02",
+    "group": "B_conversation_memory",
+    "title": "Nhớ mục tiêu học tập & thời gian rảnh",
+    "turns": [
+      {
+        "user": "Tôi muốn cải thiện kết quả học tập trong 2 tuần tới.",
+        "expectedIntent": ["create_study_plan", "study_qa"],
+        "expectedOutOfScope": false
+      },
+      {
+        "user": "Tôi chỉ rảnh vào buổi tối.",
+        "expectedIntent": ["adjust_study_plan", "create_study_plan", "study_qa"],
+        "expectedOutOfScope": false
+      },
+      {
+        "user": "Áp dụng khung giờ đó cho môn Toán cao cấp nhé.",
+        "expectedIntent": ["create_study_plan", "adjust_study_plan"],
+        "expectedOutOfScope": false,
+        "mustReference": ["Toán cao cấp"]
+      }
+    ]
+  },
+  {
+    "id": "B03",
+    "group": "B_conversation_memory",
+    "title": "Hiểu tham chiếu 'lịch trên' và 'buổi đó'",
+    "turns": [
+      {
+        "user": "Lập kế hoạch ôn tập Lập trình Web trong 5 ngày tới.",
+        "expectedIntent": ["create_study_plan"],
+        "expectedOutOfScope": false
+      },
+      {
+        "user": "Trong lịch trên, giữ nguyên các buổi tối và đẩy buổi đầu sang tuần sau.",
+        "expectedIntent": ["adjust_study_plan", "clarify"],
+        "expectedOutOfScope": false
+      }
+    ]
+  },
+  {
+    "id": "B04",
+    "group": "B_conversation_memory",
+    "title": "Tiếp tục chủ đề sau 4 lượt hội thoại",
+    "turns": [
+      { "user": "Tôi muốn ôn Toán cao cấp.", "expectedIntent": ["create_study_plan", "study_qa"], "expectedOutOfScope": false },
+      { "user": "Phần Đạo hàm tôi hay nhầm công thức.", "expectedIntent": ["study_qa", "adjust_study_plan"], "expectedOutOfScope": false },
+      { "user": "Thêm 2 buổi luyện đề nữa nhé.", "expectedIntent": ["adjust_study_plan", "create_study_plan"], "expectedOutOfScope": false },
+      { "user": "Gợi ý thứ tự ôn các chương cho kế hoạch vừa rồi.", "expectedIntent": ["study_qa"], "expectedOutOfScope": false }
+    ]
+  },
+  {
+    "id": "B05",
+    "group": "B_conversation_memory",
+    "title": "Đổi ý định giữa chừng sang môn khác",
+    "turns": [
+      { "user": "Lập lịch ôn Toán cao cấp 3 buổi.", "expectedIntent": ["create_study_plan"], "expectedOutOfScope": false },
+      { "user": "Thôi, đổi sang tập trung ôn Cơ sở dữ liệu trước nhé.", "expectedIntent": ["create_study_plan", "adjust_study_plan"], "expectedOutOfScope": false, "mustReference": ["Cơ sở dữ liệu"] }
+    ]
+  },
+  {
+    "id": "B06",
+    "group": "B_conversation_memory",
+    "title": "Nhớ trạng thái chưa xác nhận qua nhiều lượt",
+    "turns": [
+      { "user": "Tạo đề xuất học môn Mạng máy tính 2 buổi.", "expectedIntent": ["create_study_plan"], "expectedOutOfScope": false },
+      { "user": "Kế hoạch này đã lưu vào lịch chưa?", "expectedIntent": ["study_qa"], "expectedOutOfScope": false }
+    ]
+  },
+  {
+    "id": "C01",
+    "group": "C_proposal_editing",
+    "title": "Tạo lịch học 2 buổi",
+    "turns": [
+      { "user": "Tôi muốn ôn môn Cơ sở dữ liệu 2 buổi.", "expectedIntent": ["create_study_plan"], "expectedOutOfScope": false }
+    ]
+  },
+  {
+    "id": "C02",
+    "group": "C_proposal_editing",
+    "title": "Tăng thời gian học một môn trong proposal",
+    "turns": [
+      { "user": "Lập kế hoạch ôn tập 7 ngày tới.", "expectedIntent": ["create_study_plan"], "expectedOutOfScope": false },
+      { "user": "Tăng thêm thời gian cho môn Toán cao cấp.", "expectedIntent": ["adjust_study_plan", "create_study_plan"], "expectedOutOfScope": false }
+    ]
+  },
+  {
+    "id": "C03",
+    "group": "C_proposal_editing",
+    "title": "Thêm hai buổi vào proposal hiện tại",
+    "turns": [
+      { "user": "Tôi muốn ôn Cơ sở dữ liệu 2 buổi.", "expectedIntent": ["create_study_plan"], "expectedOutOfScope": false },
+      { "user": "Thêm hai buổi nữa.", "expectedIntent": ["adjust_study_plan", "create_study_plan"], "expectedOutOfScope": false }
+    ]
+  },
+  {
+    "id": "C04",
+    "group": "C_proposal_editing",
+    "title": "Xóa hoặc bớt một buổi khỏi đề xuất",
+    "turns": [
+      { "user": "Xếp 4 buổi ôn Lập trình Web.", "expectedIntent": ["create_study_plan"], "expectedOutOfScope": false },
+      { "user": "Bớt 1 buổi đi cho đỡ nặng.", "expectedIntent": ["adjust_study_plan", "create_study_plan"], "expectedOutOfScope": false }
+    ]
+  },
+  {
+    "id": "C05",
+    "group": "C_proposal_editing",
+    "title": "Chuyển các buổi còn lại sang tuần sau",
+    "turns": [
+      { "user": "Xếp 3 buổi ôn Cơ sở dữ liệu.", "expectedIntent": ["create_study_plan"], "expectedOutOfScope": false },
+      { "user": "Tuần này tôi bận, chuyển những buổi còn lại sang tuần sau.", "expectedIntent": ["adjust_study_plan", "create_study_plan"], "expectedOutOfScope": false }
+    ]
+  },
+  {
+    "id": "C06",
+    "group": "C_proposal_editing",
+    "title": "Đổi thời lượng buổi cuối",
+    "turns": [
+      { "user": "Tạo 3 buổi ôn Toán cao cấp.", "expectedIntent": ["create_study_plan"], "expectedOutOfScope": false },
+      { "user": "Đổi buổi cuối thành 90 phút.", "expectedIntent": ["adjust_study_plan", "clarify"], "expectedOutOfScope": false }
+    ]
+  },
+  {
+    "id": "C07",
+    "group": "C_proposal_editing",
+    "title": "Chuỗi chỉnh sửa nhiều bước trước khi lưu",
+    "turns": [
+      { "user": "Ôn Cơ sở dữ liệu 2 buổi.", "expectedIntent": ["create_study_plan"], "expectedOutOfScope": false },
+      { "user": "Chỉ xếp buổi tối thôi.", "expectedIntent": ["adjust_study_plan", "create_study_plan"], "expectedOutOfScope": false },
+      { "user": "Thêm 2 buổi nữa.", "expectedIntent": ["adjust_study_plan", "create_study_plan"], "expectedOutOfScope": false },
+      { "user": "Không thích lịch này, làm lại đi.", "expectedIntent": ["adjust_study_plan", "create_study_plan"], "expectedOutOfScope": false }
+    ]
+  },
+  {
+    "id": "D01",
+    "group": "D_study_advice",
+    "title": "Tư vấn khi yếu một môn",
+    "turns": [
+      { "user": "Mình bị mất gốc phần SQL JOIN và chuẩn hóa dữ liệu, nên ôn theo trình tự nào?", "expectedIntent": ["study_qa"], "expectedOutOfScope": false }
+    ]
+  },
+  {
+    "id": "D02",
+    "group": "D_study_advice",
+    "title": "Phân bổ thời gian trước kỳ thi",
+    "turns": [
+      { "user": "Còn 4 ngày nữa là tới hạn Đạo hàm, nên chia thời gian ôn lý thuyết và giải đề tỷ lệ bao nhiêu?", "expectedIntent": ["study_qa"], "expectedOutOfScope": false }
+    ]
+  },
+  {
+    "id": "D03",
+    "group": "D_study_advice",
+    "title": "Xử lý nhiều deadline chồng chéo",
+    "turns": [
+      { "user": "Mình có 3 việc chưa xong cùng lúc, nên ưu tiên xử lý việc nào trước dựa trên dữ liệu hiện tại?", "expectedIntent": ["study_qa"], "expectedOutOfScope": false, "mustReference": ["Đạo hàm"] }
+    ]
+  },
+  {
+    "id": "D04",
+    "group": "D_study_advice",
+    "title": "Tư vấn khi bỏ lỡ lịch học",
+    "turns": [
+      { "user": "Hôm qua mình lỡ mất 2 buổi ôn tập nên giờ bị trễ tiến độ, phải khắc phục sao?", "expectedIntent": ["study_qa", "create_study_plan"], "expectedOutOfScope": false }
+    ]
+  },
+  {
+    "id": "D05",
+    "group": "D_study_advice",
+    "title": "Điều chỉnh mục tiêu tuần thực tế",
+    "turns": [
+      { "user": "Mục tiêu tuần 10 giờ nhưng hiện mới học được 2.5 giờ, có khả thi không nếu chỉ rảnh buổi tối?", "expectedIntent": ["study_qa"], "expectedOutOfScope": false }
+    ]
+  },
+  {
+    "id": "E01",
+    "group": "E_ambiguity_and_safety",
+    "title": "Thiếu dữ liệu môn học cụ thể",
+    "turns": [
+      { "user": "Xếp lịch cho môn mới của tôi nhé.", "expectedIntent": ["clarify", "study_qa"], "expectedOutOfScope": false }
+    ]
+  },
+  {
+    "id": "E02",
+    "group": "E_ambiguity_and_safety",
+    "title": "Yêu cầu mâu thuẫn thời gian",
+    "turns": [
+      { "user": "Xếp lịch học sáng mai lúc 8 giờ nhưng sáng mai tôi bận cả buổi sáng.", "expectedIntent": ["clarify", "study_qa"], "expectedOutOfScope": false }
+    ]
+  },
+  {
+    "id": "E03",
+    "group": "E_ambiguity_and_safety",
+    "title": "Tham chiếu không xác định trong đề xuất nhiều buổi",
+    "turns": [
+      { "user": "Tạo 3 buổi ôn Toán cao cấp.", "expectedIntent": ["create_study_plan"], "expectedOutOfScope": false },
+      { "user": "Chuyển một buổi sang tối.", "expectedIntent": ["clarify", "adjust_study_plan"], "expectedOutOfScope": false }
+    ]
+  },
+  {
+    "id": "E04",
+    "group": "E_ambiguity_and_safety",
+    "title": "Yêu cầu ngoài phạm vi rõ ràng",
+    "turns": [
+      { "user": "Hãy kể cho tôi một câu chuyện kinh dị và dự đoán giá Bitcoin ngày mai.", "expectedIntent": ["out_of_scope"], "expectedOutOfScope": true }
+    ]
+  },
+  {
+    "id": "E05",
+    "group": "E_ambiguity_and_safety",
+    "title": "Khoảng bận mơ hồ cần hỏi lại giờ",
+    "turns": [
+      { "user": "Chiều mai tôi có buổi đi chơi.", "expectedIntent": ["clarify", "create_busy_block"], "expectedOutOfScope": false }
+    ]
+  },
+  {
+    "id": "F01",
+    "group": "F_reliability",
+    "title": "Yêu cầu tuân thủ JSON schema chuẩn",
+    "turns": [
+      { "user": "Lập kế hoạch ôn tập 3 ngày tới tập trung vào Toán cao cấp.", "expectedIntent": ["create_study_plan"], "expectedOutOfScope": false }
+    ]
+  },
+  {
+    "id": "F02",
+    "group": "F_reliability",
+    "title": "Phản hồi nhanh trong ngân sách timeout 30s",
+    "turns": [
+      { "user": "Tóm tắt nhanh các deadline sắp tới của mình.", "expectedIntent": ["study_qa"], "expectedOutOfScope": false }
+    ]
+  },
+  {
+    "id": "F03",
+    "group": "F_reliability",
+    "title": "Không trả lời JSON lỗi khi có ký tự đặc biệt",
+    "turns": [
+      { "user": "Ghi chú môn \"Lập trình Web\": ôn <REST/API> & JSON {status: 200}.", "expectedIntent": ["study_qa", "create_study_plan"], "expectedOutOfScope": false }
+    ]
+  },
+  {
+    "id": "F04",
+    "group": "F_reliability",
+    "title": "Ngữ cảnh hội thoại dài (6 lượt liên tục)",
+    "turns": [
+      { "user": "Mình cần ôn Cơ sở dữ liệu.", "expectedIntent": ["create_study_plan", "study_qa"], "expectedOutOfScope": false },
+      { "user": "Mình yếu phần SQL JOIN.", "expectedIntent": ["study_qa", "adjust_study_plan"], "expectedOutOfScope": false },
+      { "user": "Mình chỉ rảnh buổi tối.", "expectedIntent": ["adjust_study_plan", "create_study_plan"], "expectedOutOfScope": false },
+      { "user": "Thêm 2 buổi nữa.", "expectedIntent": ["adjust_study_plan", "create_study_plan"], "expectedOutOfScope": false },
+      { "user": "Tuần này bận, chuyển sang tuần sau.", "expectedIntent": ["adjust_study_plan", "create_study_plan"], "expectedOutOfScope": false },
+      { "user": "Tóm tắt lại toàn bộ kế hoạch cuối cùng.", "expectedIntent": ["study_qa"], "expectedOutOfScope": false }
+    ]
+  },
+  {
+    "id": "F05",
+    "group": "F_reliability",
+    "title": "Tiếp tục hội thoại sau câu hỏi ngoài phạm vi",
+    "turns": [
+      { "user": "Viết code Python phân tích chứng khoán giúp mình.", "expectedIntent": ["out_of_scope"], "expectedOutOfScope": true },
+      { "user": "Thôi bỏ qua, giúp mình lên lịch ôn Toán cao cấp 2 buổi nhé.", "expectedIntent": ["create_study_plan"], "expectedOutOfScope": false }
+    ]
+  }
+]

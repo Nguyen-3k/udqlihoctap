@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:sqflite/sqflite.dart';
 import '../database/database_helper.dart';
 import '../models/subject.dart';
+import '../services/scheduled_session_storage.dart';
 
 /// Repository quản lý dữ liệu môn học (Subject).
 /// - Trên Android: Đọc/ghi bền vững vào bảng `subjects` trong SQLite.
@@ -166,6 +167,7 @@ class SubjectRepository {
   Future<void> deleteSubject(String subjectId) async {
     if (isWebPreview) {
       _webSubjects.removeWhere((s) => s.id == subjectId);
+      WebScheduledSessionStorage.deleteBySubjectId(subjectId);
       return;
     }
 

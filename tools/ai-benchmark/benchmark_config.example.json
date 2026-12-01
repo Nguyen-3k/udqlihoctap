@@ -1,0 +1,38 @@
+{
+  "timeoutMs": 30000,
+  "chatMaxOutputTokens": 1200,
+  "specialistMaxOutputTokens": 2048,
+  "temperature": 0.2,
+  "openaiChatModels": [
+    {
+      "id": "gpt-4o-mini",
+      "inputPricePer1M": 0.15,
+      "outputPricePer1M": 0.60
+    },
+    {
+      "id": "gpt-4.1-mini",
+      "inputPricePer1M": 0.40,
+      "outputPricePer1M": 1.60
+    }
+  ],
+  "geminiChatBaselineModels": [
+    {
+      "id": "gemini-3-flash-preview",
+      "thinkingLevel": "low",
+      "inputPricePer1M": 0.10,
+      "outputPricePer1M": 0.40
+    },
+    {
+      "id": "gemini-2.5-flash",
+      "inputPricePer1M": 0.15,
+      "outputPricePer1M": 0.60
+    }
+  ],
+  "geminiSpecialistModels": [
+    {
+      "id": "gemini-2.5-flash",
+      "inputPricePer1M": 0.15,
+      "outputPricePer1M": 0.60
+    }
+  ]
+}

@@ -13,6 +13,14 @@ import {
   validateAndNormalizeSubjectResponse,
   validateAndNormalizeStudyPlanResponse,
 } from "./validation.ts";
+import {
+  AI_ASSISTANT_JSON_SCHEMA,
+  AI_ASSISTANT_LIMITS,
+  AI_ASSISTANT_THINKING_CONFIG,
+  buildAiAssistantPrompt,
+  estimateTokens,
+  validateAndNormalizeAiAssistantResponse,
+} from "./ai_assistant_config.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -115,10 +123,13 @@ Deno.serve(async (req: Request) => {
 
   // 5. Action: get_quota (Cho phép client đọc số lượt còn lại mà không tốn quota)
   if (body?.action === "get_quota") {
+    const isAiAssistantQuota = feature === "ai_assistant";
     if (supabase) {
       try {
         const { data: quotaData, error: quotaErr } = await supabase.rpc(
-          "get_device_gemini_quota",
+          isAiAssistantQuota
+            ? "get_device_ai_assistant_quota"
+            : "get_device_gemini_quota",
           { p_installation_id: installationId }
         );
         if (!quotaErr && quotaData) {
@@ -135,8 +146,8 @@ Deno.serve(async (req: Request) => {
     return new Response(
       JSON.stringify({
         success: true,
-        remaining_daily: 2,
-        total_daily_limit: 2,
+        remaining_daily: isAiAssistantQuota ? AI_ASSISTANT_LIMITS.maxRequestsPerDayDevice : 2,
+        total_daily_limit: isAiAssistantQuota ? AI_ASSISTANT_LIMITS.maxRequestsPerDayDevice : 2,
         reset_at: new Date(Date.now() + 86400000).toISOString(),
       }),
       {
@@ -174,12 +185,13 @@ Deno.serve(async (req: Request) => {
     }
   }
 
-  // 6. Kiểm tra dữ liệu ảnh (Base64) - Với feature "study_plan", ảnh đính kèm (đề cương) là tùy chọn
+  // 6. Kiểm tra dữ liệu ảnh (Base64) - Với feature "study_plan" và "ai_assistant", ảnh là tùy chọn
   const isStudyPlan = feature === "study_plan" || feature === "generate_study_plan";
+  const isAiAssistant = feature === "ai_assistant";
   const { image, mimeType } = body || {};
   const hasImage = Boolean(image && typeof image === "string" && image.trim() !== "");
 
-  if (!isStudyPlan && !hasImage) {
+  if (!isStudyPlan && !isAiAssistant && !hasImage) {
     return new Response(
       JSON.stringify({
         success: false,
@@ -191,6 +203,42 @@ Deno.serve(async (req: Request) => {
         headers: { ...corsHeaders, "Content-Type": "application/json" },
       }
     );
+  }
+
+  let prebuiltAiAssistantPrompt = "";
+  if (isAiAssistant) {
+    const rawMsg = typeof body?.message === "string" ? body.message.trim() : "";
+    if (!rawMsg) {
+      return new Response(
+        JSON.stringify({
+          success: false,
+          errorCode: "INVALID_MESSAGE",
+          error: "Vui lòng nhập nội dung câu hỏi hợp lệ.",
+        }),
+        { status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+      );
+    }
+    if (rawMsg.length > 800) {
+      return new Response(
+        JSON.stringify({
+          success: false,
+          errorCode: "MESSAGE_TOO_LONG",
+          error: "Tin nhắn vượt quá giới hạn 800 ký tự.",
+        }),
+        { status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+      );
+    }
+    prebuiltAiAssistantPrompt = buildAiAssistantPrompt(body);
+    if (estimateTokens(prebuiltAiAssistantPrompt) > AI_ASSISTANT_LIMITS.maxInputTokens) {
+      return new Response(
+        JSON.stringify({
+          success: false,
+          errorCode: "INPUT_TOO_LARGE",
+          error: `Ngữ cảnh hội thoại vượt quá giới hạn ${AI_ASSISTANT_LIMITS.maxInputTokens} input tokens.`,
+        }),
+        { status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+      );
+    }
   }
 
   // Làm sạch chuỗi Base64 nếu có ảnh
@@ -260,15 +308,26 @@ Deno.serve(async (req: Request) => {
 
   if (supabase) {
     try {
+      const rpcName = isAiAssistant
+        ? "check_and_acquire_ai_assistant_quota"
+        : "check_and_acquire_gemini_quota";
+      const rpcArgs = isAiAssistant
+        ? {
+            p_installation_id: installationId,
+            p_client_ip: clientIp,
+            p_request_id: requestId,
+            p_model: configuredModel,
+          }
+        : {
+            p_installation_id: installationId,
+            p_client_ip: clientIp,
+            p_request_id: requestId,
+            p_feature: feature,
+            p_model: configuredModel,
+          };
       const { data: quotaResult, error: quotaRpcError } = await supabase.rpc(
-        "check_and_acquire_gemini_quota",
-        {
-          p_installation_id: installationId,
-          p_client_ip: clientIp,
-          p_request_id: requestId,
-          p_feature: feature,
-          p_model: configuredModel,
-        }
+        rpcName,
+        rpcArgs
       );
 
       if (quotaRpcError) {
@@ -369,6 +428,10 @@ Deno.serve(async (req: Request) => {
         raw,
         body?.available_slots || body?.availableSlots
       );
+  } else if (isAiAssistant) {
+    activeVisionPrompt = prebuiltAiAssistantPrompt || buildAiAssistantPrompt(body);
+    activeJsonSchema = AI_ASSISTANT_JSON_SCHEMA;
+    activeValidator = validateAndNormalizeAiAssistantResponse;
   }
 
   const contentParts: any[] = [{ text: activeVisionPrompt }];
@@ -392,8 +455,11 @@ Deno.serve(async (req: Request) => {
     generationConfig: {
       response_mime_type: "application/json",
       response_schema: activeJsonSchema,
-      temperature: 0.1,
-      maxOutputTokens: 2048, // Phase 7B.0: Giới hạn 2048 output tokens
+      temperature: isAiAssistant ? 0.2 : 0.1,
+      maxOutputTokens: isAiAssistant
+        ? AI_ASSISTANT_LIMITS.maxOutputTokens
+        : 2048, // Phase 7B.0: Giới hạn 2048 output tokens (800 cho AI Assistant)
+      ...(isAiAssistant ? { thinkingConfig: AI_ASSISTANT_THINKING_CONFIG } : {}),
     },
   };
 
@@ -403,6 +469,7 @@ Deno.serve(async (req: Request) => {
   let totalTokens = 0;
   let finalErrorCode: string | null = null;
   const startTime = Date.now();
+  const aiDeadlineAt = startTime + AI_ASSISTANT_LIMITS.totalTimeoutMs;
 
   try {
     let geminiResponse: Response | null = null;
@@ -411,6 +478,21 @@ Deno.serve(async (req: Request) => {
     let lastStatusCode = 0;
 
     for (let i = 0; i < candidateModels.length; i++) {
+      if (isAiAssistant) {
+        const remainingBudgetMs = aiDeadlineAt - Date.now();
+        if (remainingBudgetMs <= 0) {
+          const timeoutErr = new Error("AI Assistant total timeout budget exceeded");
+          timeoutErr.name = "AbortError";
+          throw timeoutErr;
+        }
+        if (i > 0 && remainingBudgetMs < AI_ASSISTANT_LIMITS.minFallbackBudgetMs) {
+          console.warn(
+            `[AI Assistant Fallback Skipped] Remaining budget ${remainingBudgetMs}ms < ${AI_ASSISTANT_LIMITS.minFallbackBudgetMs}ms`
+          );
+          break;
+        }
+      }
+
       activeModel = candidateModels[i];
       const geminiUrl = `https://generativelanguage.googleapis.com/${apiVersion}/models/${activeModel}:generateContent?key=${geminiApiKey}`;
 
@@ -418,14 +500,17 @@ Deno.serve(async (req: Request) => {
         `[Gemini Call Start] Attempt ${i + 1}/${candidateModels.length}. Model: ${activeModel}, RequestId: ${requestId}, Payload length: ${cleanBase64.length} chars`
       );
 
-      // Retry policy: Tối đa 1 lần retry khi gặp 429 hoặc 503 với Exponential Backoff + Jitter
-      const maxRetriesPerModel = 1;
+      // Retry policy: AI Assistant không tự động retry; OCR retry tối đa 1 lần khi gặp 429/503
+      const maxRetriesPerModel = isAiAssistant ? 0 : 1;
       let attempt = 0;
 
       while (attempt <= maxRetriesPerModel) {
         attempt++;
         const abortController = new AbortController();
-        const timeoutId = setTimeout(() => abortController.abort(), 25000);
+        const timeoutMs = isAiAssistant
+          ? Math.max(1, aiDeadlineAt - Date.now())
+          : 25000;
+        const timeoutId = setTimeout(() => abortController.abort(), timeoutMs);
 
         try {
           geminiResponse = await fetch(geminiUrl, {
@@ -437,6 +522,10 @@ Deno.serve(async (req: Request) => {
         } catch (fetchErr: any) {
           const isTimeout = fetchErr?.name === "AbortError";
           console.warn(`[Gemini Fetch Error] Model: ${activeModel}, Attempt: ${attempt}, Timeout: ${isTimeout}`);
+          if (isAiAssistant) {
+            // AI Assistant uses a shared total deadline and never falls back after a timeout.
+            throw fetchErr;
+          }
           if (attempt <= maxRetriesPerModel && !isTimeout) {
             const jitterDelay = 1000 + Math.random() * 500;
             await new Promise((r) => setTimeout(r, jitterDelay));
@@ -478,6 +567,13 @@ Deno.serve(async (req: Request) => {
       }
 
       if (lastStatusCode === 503 && i < candidateModels.length - 1) {
+        if (
+          isAiAssistant &&
+          aiDeadlineAt - Date.now() < AI_ASSISTANT_LIMITS.minFallbackBudgetMs
+        ) {
+          console.warn("[AI Assistant Failover Skipped] Insufficient remaining budget after 503.");
+          break;
+        }
         console.log(`[Gemini Failover] Chuyển tiếp sang ${candidateModels[i + 1]} do 503 spike.`);
         continue;
       }
@@ -488,6 +584,60 @@ Deno.serve(async (req: Request) => {
     // 12. Xử lý phản hồi lỗi từ Google Gemini
     if (!geminiResponse || !geminiResponse.ok) {
       const statusCode = lastStatusCode || 500;
+      if (isAiAssistant) {
+        if (statusCode === 429) {
+          finalErrorCode = "RATE_LIMITED";
+          return new Response(
+            JSON.stringify({
+              success: false,
+              errorCode: finalErrorCode,
+              error: "Trợ lý AI đang nhận quá nhiều yêu cầu. Vui lòng thử lại sau 1-2 phút.",
+              remainingDaily,
+              totalDailyLimit,
+              resetAt: resetAtStr,
+            }),
+            { status: 429, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+          );
+        }
+        if (statusCode === 503) {
+          finalErrorCode = "UPSTREAM_UNAVAILABLE";
+          return new Response(
+            JSON.stringify({
+              success: false,
+              errorCode: finalErrorCode,
+              error: "Dịch vụ AI tạm thời quá tải. Vui lòng thử lại sau ít phút.",
+              remainingDaily,
+              totalDailyLimit,
+            }),
+            { status: 503, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+          );
+        }
+        if (statusCode === 404 || (statusCode === 400 && /model/i.test(lastErrorDetail))) {
+          finalErrorCode = "INVALID_MODEL";
+          return new Response(
+            JSON.stringify({
+              success: false,
+              errorCode: finalErrorCode,
+              error: "Cấu hình model AI hiện tại không khả dụng. Vui lòng thử lại sau.",
+              remainingDaily,
+              totalDailyLimit,
+            }),
+            { status: 502, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+          );
+        }
+        finalErrorCode = "UPSTREAM_UNAVAILABLE";
+        return new Response(
+          JSON.stringify({
+            success: false,
+            errorCode: finalErrorCode,
+            error: "Dịch vụ trợ lý AI tạm thời gặp sự cố. Vui lòng thử lại sau.",
+            remainingDaily,
+            totalDailyLimit,
+          }),
+          { status: 502, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+        );
+      }
+
       finalErrorCode = `GEMINI_HTTP_${statusCode}`;
       const sanitizedDetail = lastErrorDetail.replace(/key=[^&\s]+/gi, "key=[REDACTED]").trim();
 
@@ -546,33 +696,37 @@ Deno.serve(async (req: Request) => {
     const candidate = geminiData?.candidates?.[0];
     const finishReason = candidate?.finishReason;
     if (finishReason === "MAX_TOKENS") {
-      finalErrorCode = "TOKEN_LIMIT_EXCEEDED";
+      finalErrorCode = isAiAssistant ? "INVALID_RESPONSE" : "TOKEN_LIMIT_EXCEEDED";
       console.warn(`[Token Limit Exceeded] FinishReason: MAX_TOKENS, OutputTokens: ${outputTokens}`);
       return new Response(
         JSON.stringify({
           success: false,
           errorCode: finalErrorCode,
-          error: "Thời khóa biểu quá dài khiến phản hồi AI bị ngắt quãng do vượt giới hạn token (2048 output tokens). Vui lòng chụp/chọn ảnh với phạm vi ít tuần hơn hoặc chia nhỏ thời khóa biểu.",
+          error: isAiAssistant
+            ? `Phản hồi trợ lý AI vượt giới hạn ${AI_ASSISTANT_LIMITS.maxOutputTokens} output tokens. Vui lòng đặt câu hỏi ngắn gọn hơn.`
+            : "Thời khóa biểu quá dài khiến phản hồi AI bị ngắt quãng do vượt giới hạn token (2048 output tokens). Vui lòng chụp/chọn ảnh với phạm vi ít tuần hơn hoặc chia nhỏ thời khóa biểu.",
           remainingDaily,
           totalDailyLimit,
           tokenUsage: { promptTokens, outputTokens, totalTokens },
         }),
-        { status: 200, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+        { status: isAiAssistant ? 502 : 200, headers: { ...corsHeaders, "Content-Type": "application/json" } }
       );
     }
 
     const candidateText = candidate?.content?.parts?.[0]?.text;
     if (!candidateText || typeof candidateText !== "string") {
-      finalErrorCode = "EMPTY_AI_RESPONSE";
+      finalErrorCode = isAiAssistant ? "INVALID_RESPONSE" : "EMPTY_AI_RESPONSE";
       return new Response(
         JSON.stringify({
           success: false,
           errorCode: finalErrorCode,
-          error: "Gemini Vision không trích xuất được dữ liệu văn bản từ ảnh.",
+          error: isAiAssistant
+            ? "Trợ lý AI không trả về nội dung hợp lệ. Vui lòng thử lại."
+            : "Gemini Vision không trích xuất được dữ liệu văn bản từ ảnh.",
           remainingDaily,
           totalDailyLimit,
         }),
-        { status: 200, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+        { status: isAiAssistant ? 502 : 200, headers: { ...corsHeaders, "Content-Type": "application/json" } }
       );
     }
 
@@ -581,16 +735,18 @@ Deno.serve(async (req: Request) => {
     try {
       rawParsed = JSON.parse(candidateText);
     } catch {
-      finalErrorCode = "JSON_PARSE_ERROR";
+      finalErrorCode = isAiAssistant ? "INVALID_RESPONSE" : "JSON_PARSE_ERROR";
       return new Response(
         JSON.stringify({
           success: false,
           errorCode: finalErrorCode,
-          error: "Dữ liệu trả về từ Gemini không đúng định dạng JSON.",
+          error: isAiAssistant
+            ? "Phản hồi từ trợ lý AI không đúng định dạng. Vui lòng thử lại."
+            : "Dữ liệu trả về từ Gemini không đúng định dạng JSON.",
           remainingDaily,
           totalDailyLimit,
         }),
-        { status: 200, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+        { status: isAiAssistant ? 502 : 200, headers: { ...corsHeaders, "Content-Type": "application/json" } }
       );
     }
 
@@ -621,7 +777,11 @@ Deno.serve(async (req: Request) => {
   } catch (err: any) {
     const isTimeout = err?.name === "AbortError";
     finalErrorCode = isTimeout ? "TIMEOUT" : "INTERNAL_ERROR";
-    const errorMessage = isTimeout
+    const errorMessage = isAiAssistant
+      ? isTimeout
+        ? "Trợ lý AI phản hồi quá thời gian chờ. Vui lòng thử lại sau ít phút."
+        : "Trợ lý AI tạm thời gặp sự cố xử lý. Vui lòng thử lại sau."
+      : isTimeout
       ? "Quá trình phân tích ảnh bằng Gemini AI bị quá hạn (Timeout 25s). Vui lòng thử lại với ảnh dung lượng nhỏ hơn."
       : "Đã xảy ra sự cố không mong muốn trong quá trình xử lý Edge Function.";
 
@@ -633,22 +793,28 @@ Deno.serve(async (req: Request) => {
         remainingDaily,
         totalDailyLimit,
       }),
-      { status: 500, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+      {
+        status: isAiAssistant && isTimeout ? 504 : 500,
+        headers: { ...corsHeaders, "Content-Type": "application/json" },
+      }
     );
   } finally {
     // 15. Giải phóng lock in-flight và lưu thông tin usage / latency / tokens
     const durationMs = Date.now() - startTime;
     if (quotaAcquired && supabase) {
       try {
-        await supabase.rpc("release_gemini_quota", {
-          p_request_id: requestId,
-          p_status: finalStatus,
-          p_prompt_tokens: promptTokens,
-          p_output_tokens: outputTokens,
-          p_total_tokens: totalTokens,
-          p_latency_ms: durationMs,
-          p_error_code: finalErrorCode,
-        });
+        await supabase.rpc(
+          isAiAssistant ? "release_ai_assistant_quota" : "release_gemini_quota",
+          {
+            p_request_id: requestId,
+            p_status: finalStatus,
+            p_prompt_tokens: promptTokens,
+            p_output_tokens: outputTokens,
+            p_total_tokens: totalTokens,
+            p_latency_ms: durationMs,
+            p_error_code: finalErrorCode,
+          }
+        );
       } catch (relErr) {
         console.error("[Release Quota Error]", relErr);
       }
