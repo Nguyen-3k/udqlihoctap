@@ -47,6 +47,159 @@ function validateSuite(config, context, scenarios, specialistFixtures) {
   return errors;
 }
 
+export function resolveAggregateStatus({
+  totalScenarios,
+  passedScenarios,
+  validResponses,
+  totalTurns,
+  fatalError = false,
+}) {
+  if (fatalError) return "ERROR";
+  if (validResponses === 0 || passedScenarios === 0) return "FAILED";
+  if (passedScenarios === totalScenarios && validResponses === totalTurns) {
+    return "PASS";
+  }
+  return "PARTIAL";
+}
+
+async function runSmokeCheck({ config, context, specialistFixtures, openaiKey, geminiKey }) {
+  const smokeReport = {
+    executedAt: new Date().toISOString(),
+    mode: "smoke",
+    openaiChat: [],
+    geminiChat: [],
+    geminiSpecialist: [],
+  };
+
+  const smokePrompt = "Mình còn việc nào sắp tới hạn cần ưu tiên?";
+
+  if (!openaiKey) {
+    for (const m of config.openaiChatModels) {
+      smokeReport.openaiChat.push({
+        provider: "openai",
+        model: m.id,
+        apiKeyDetected: false,
+        status: "BLOCKED",
+        reason: "OPENAI_API_KEY environment variable is not set.",
+      });
+    }
+  } else {
+    for (const m of config.openaiChatModels) {
+      const res = await runOpenAiChatTurn({
+        apiKey: openaiKey,
+        model: m.id,
+        context,
+        history: [],
+        userMessage: smokePrompt,
+        historyWindowTurns: config.historyWindowTurns ?? 12,
+        timeoutMs: config.timeoutMs,
+        maxOutputTokens: config.chatMaxOutputTokens,
+        temperature: config.temperature,
+      });
+      const valid =
+        res.ok &&
+        Boolean(res.parsed?.reply && String(res.parsed.reply).trim().length > 0);
+      smokeReport.openaiChat.push({
+        provider: "openai",
+        model: m.id,
+        apiKeyDetected: true,
+        endpoint: res.endpoint,
+        httpStatus: res.status,
+        status: valid ? "PASS" : "FAILED",
+        errorCategory: res.errorCategory,
+        errorCode: res.errorCode,
+        errorDetail: res.error,
+        latencyMs: res.latencyMs,
+        inputTokens: res.inputTokens ?? "unknown",
+        outputTokens: res.outputTokens ?? "unknown",
+        parsedOk: Boolean(res.parsed),
+      });
+    }
+  }
+
+  if (!geminiKey) {
+    for (const m of config.geminiChatBaselineModels) {
+      smokeReport.geminiChat.push({
+        provider: "gemini",
+        model: m.id,
+        apiKeyDetected: false,
+        status: "BLOCKED",
+        reason: "GEMINI_API_KEY environment variable is not set.",
+      });
+    }
+    for (const m of config.geminiSpecialistModels) {
+      smokeReport.geminiSpecialist.push({
+        provider: "gemini_specialist",
+        model: m.id,
+        apiKeyDetected: false,
+        status: "BLOCKED",
+        reason: "GEMINI_API_KEY environment variable is not set.",
+      });
+    }
+  } else {
+    for (const m of config.geminiChatBaselineModels) {
+      const res = await runGeminiChatTurn({
+        apiKey: geminiKey,
+        model: m.id,
+        thinkingLevel: m.thinkingLevel,
+        context,
+        history: [],
+        userMessage: smokePrompt,
+        historyWindowTurns: config.historyWindowTurns ?? 12,
+        timeoutMs: config.timeoutMs,
+        maxOutputTokens: config.chatMaxOutputTokens,
+        temperature: config.temperature,
+      });
+      const valid =
+        res.ok &&
+        Boolean(res.parsed?.reply && String(res.parsed.reply).trim().length > 0);
+      smokeReport.geminiChat.push({
+        provider: "gemini",
+        model: m.id,
+        apiKeyDetected: true,
+        endpoint: res.endpoint,
+        httpStatus: res.status,
+        status: valid ? "PASS" : "FAILED",
+        errorCategory: res.errorCategory,
+        errorCode: res.errorCode,
+        errorDetail: res.error,
+        latencyMs: res.latencyMs,
+        inputTokens: res.inputTokens ?? "unknown",
+        outputTokens: res.outputTokens ?? "unknown",
+        parsedOk: Boolean(res.parsed),
+      });
+    }
+
+    const firstFixture = specialistFixtures.cases[0];
+    for (const m of config.geminiSpecialistModels) {
+      const res = await runGeminiSpecialistCase({
+        apiKey: geminiKey,
+        model: m.id,
+        fixtureCase: firstFixture,
+        maxOutputTokens: config.specialistMaxOutputTokens,
+      });
+      const valid = res.ok && Array.isArray(res.parsed?.items);
+      smokeReport.geminiSpecialist.push({
+        provider: "gemini_specialist",
+        model: m.id,
+        apiKeyDetected: true,
+        endpoint: res.endpoint,
+        httpStatus: res.status,
+        status: valid ? "PASS" : "FAILED",
+        errorCategory: res.errorCategory,
+        errorCode: res.errorCode,
+        errorDetail: res.error,
+        latencyMs: res.latencyMs,
+        inputTokens: res.inputTokens ?? "unknown",
+        outputTokens: res.outputTokens ?? "unknown",
+        itemsExtracted: res.parsed?.items?.length ?? 0,
+      });
+    }
+  }
+
+  return smokeReport;
+}
+
 async function runChatModel({
   providerName,
   modelSpec,
@@ -57,8 +210,20 @@ async function runChatModel({
 }) {
   const turnRecords = [];
   const scenarioResults = [];
+  let circuitBrokenReason = null;
 
   for (const scenario of scenarios) {
+    if (circuitBrokenReason) {
+      scenarioResults.push({
+        id: scenario.id,
+        group: scenario.group,
+        status: "SKIPPED",
+        reason: circuitBrokenReason,
+        turns: [],
+      });
+      continue;
+    }
+
     const history = [];
     const perTurn = [];
     let scenarioPassed = true;
@@ -72,6 +237,7 @@ async function runChatModel({
               context,
               history,
               userMessage: turn.user,
+              historyWindowTurns: config.historyWindowTurns ?? 12,
               timeoutMs: config.timeoutMs,
               maxOutputTokens: config.chatMaxOutputTokens,
               temperature: config.temperature,
@@ -83,23 +249,39 @@ async function runChatModel({
               context,
               history,
               userMessage: turn.user,
+              historyWindowTurns: config.historyWindowTurns ?? 12,
               timeoutMs: config.timeoutMs,
               maxOutputTokens: config.chatMaxOutputTokens,
               temperature: config.temperature,
             });
 
-      const evalResult = evaluateTurnResponse(turn, providerResult);
+      const evalResult = evaluateTurnResponse(turn, providerResult, {
+        context,
+        history,
+      });
       if (!evalResult.passed) scenarioPassed = false;
 
       turnRecords.push({ scenarioId: scenario.id, providerResult, evalResult });
       perTurn.push({
         user: turn.user,
         ok: providerResult.ok,
+        httpStatus: providerResult.status,
         latencyMs: providerResult.latencyMs,
         intent: providerResult.parsed?.intent || null,
+        errorCategory: evalResult.errorCategory,
         errorCode: providerResult.errorCode,
+        errorDetail: providerResult.error,
         passed: evalResult.passed,
+        reasons: evalResult.reasons,
       });
+
+      if (
+        evalResult.errorCategory === "AUTH_ERROR" ||
+        evalResult.errorCategory === "CONFIG_ERROR"
+      ) {
+        circuitBrokenReason = `Stopped early after ${evalResult.errorCategory} (${providerResult.errorCode}): ${providerResult.error}`;
+        break;
+      }
 
       history.push({ role: "user", content: turn.user });
       history.push({
@@ -118,15 +300,25 @@ async function runChatModel({
     });
   }
 
+  const metrics = aggregateModelMetrics({
+    turnRecords,
+    inputPricePer1M: modelSpec.inputPricePer1M,
+    outputPricePer1M: modelSpec.outputPricePer1M,
+  });
+  const passedScenarios = scenarioResults.filter((s) => s.status === "PASS").length;
+  const status = resolveAggregateStatus({
+    totalScenarios: scenarios.length,
+    passedScenarios,
+    validResponses: metrics?.validResponses ?? 0,
+    totalTurns: metrics?.totalTurns ?? 0,
+  });
+
   return {
     provider: providerName,
     model: modelSpec.id,
-    status: "COMPLETED",
-    metrics: aggregateModelMetrics({
-      turnRecords,
-      inputPricePer1M: modelSpec.inputPricePer1M,
-      outputPricePer1M: modelSpec.outputPricePer1M,
-    }),
+    status,
+    ...(circuitBrokenReason ? { reason: circuitBrokenReason } : {}),
+    metrics,
     scenarios: scenarioResults,
   };
 }
@@ -164,6 +356,22 @@ async function main() {
 
   const openaiKey = process.env.OPENAI_API_KEY || "";
   const geminiKey = process.env.GEMINI_API_KEY || "";
+
+  if (mode === "smoke") {
+    const smokeReport = await runSmokeCheck({
+      config,
+      context,
+      specialistFixtures,
+      openaiKey,
+      geminiKey,
+    });
+    const smokePath = path.join(rootDir, "reports", "latest_smoke_test.json");
+    fs.mkdirSync(path.dirname(smokePath), { recursive: true });
+    fs.writeFileSync(smokePath, JSON.stringify(smokeReport, null, 2), "utf8");
+    console.log(`Smoke test report written to ${smokePath}`);
+    return;
+  }
+
   const report = {
     executedAt: new Date().toISOString(),
     mode,
@@ -247,15 +455,31 @@ async function main() {
           cases.push({
             id: fc.id,
             status: res.ok ? "PASS" : "FAIL",
+            httpStatus: res.status,
             latencyMs: res.latencyMs,
+            errorCategory: res.errorCategory,
             errorCode: res.errorCode,
-            itemsExtracted: res.parsed?.items?.length || 0,
+            errorDetail: res.error,
+            itemsExtracted: res.parsed?.items?.length ?? 0,
           });
+          if (
+            res.errorCategory === "AUTH_ERROR" ||
+            res.errorCategory === "CONFIG_ERROR"
+          ) {
+            break;
+          }
         }
+        const passed = cases.filter((c) => c.status === "PASS").length;
+        const specStatus =
+          passed === specialistFixtures.cases.length
+            ? "PASS"
+            : passed > 0
+              ? "PARTIAL"
+              : "FAILED";
         report.geminiSpecialist.push({
           provider: "gemini_specialist",
           model: m.id,
-          status: "COMPLETED",
+          status: specStatus,
           cases,
         });
       }

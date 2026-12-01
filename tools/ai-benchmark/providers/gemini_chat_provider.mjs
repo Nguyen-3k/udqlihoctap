@@ -1,4 +1,9 @@
 import { BENCHMARK_SYSTEM_PROMPT } from "./shared_chat_contract.mjs";
+import {
+  classifyHttpStatus,
+  extractSafeErrorSnippet,
+  redactSecrets,
+} from "./http_diagnostics.mjs";
 
 const GEMINI_CHAT_SCHEMA = {
   type: "OBJECT",
@@ -42,6 +47,7 @@ export async function runGeminiChatTurn({
   context,
   history,
   userMessage,
+  historyWindowTurns = 12,
   timeoutMs = 30000,
   maxOutputTokens = 1200,
   temperature = 0.2,
@@ -51,7 +57,7 @@ export async function runGeminiChatTurn({
   const startedAt = Date.now();
 
   const historyText = history
-    .slice(-10)
+    .slice(-historyWindowTurns)
     .map(
       (m) =>
         `${m.role === "user" ? "Người dùng" : "ExamPilot AI"}: ${m.content}`
@@ -69,12 +75,15 @@ export async function runGeminiChatTurn({
     .filter(Boolean)
     .join("\n");
 
-  const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${apiKey}`;
+  const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`;
 
   try {
-    const res = await fetch(url, {
+    const res = await fetch(endpoint, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: {
+        "Content-Type": "application/json",
+        "x-goog-api-key": apiKey,
+      },
       body: JSON.stringify({
         contents: [{ role: "user", parts: [{ text: prompt }] }],
         generationConfig: {
@@ -89,47 +98,62 @@ export async function runGeminiChatTurn({
     });
 
     const latencyMs = Date.now() - startedAt;
-    const raw = await res.json().catch(() => ({}));
+    const raw = await res.json().catch(() => null);
     if (!res.ok) {
       return {
         ok: false,
+        endpoint,
         status: res.status,
+        errorCategory: classifyHttpStatus(res.status),
         errorCode: `HTTP_${res.status}`,
-        error: raw?.error?.message || `HTTP ${res.status}`,
+        error: extractSafeErrorSnippet(raw, res.status),
         latencyMs,
-        inputTokens: 0,
-        outputTokens: 0,
+        inputTokens: null,
+        outputTokens: null,
         parsed: null,
       };
     }
 
+    const usage = raw?.usageMetadata || {};
+    const inputTokens =
+      typeof usage.promptTokenCount === "number"
+        ? usage.promptTokenCount
+        : null;
+    const outputTokens =
+      typeof usage.candidatesTokenCount === "number"
+        ? usage.candidatesTokenCount
+        : null;
+
     const candidateText =
       raw?.candidates?.[0]?.content?.parts?.[0]?.text || "";
-    const usage = raw?.usageMetadata || {};
     let parsed = null;
     try {
       parsed = JSON.parse(candidateText);
     } catch {
       return {
         ok: false,
+        endpoint,
         status: res.status,
+        errorCategory: "INVALID_RESPONSE",
         errorCode: "INVALID_RESPONSE",
         error: "Malformed JSON output",
         latencyMs,
-        inputTokens: usage.promptTokenCount || 0,
-        outputTokens: usage.candidatesTokenCount || 0,
+        inputTokens,
+        outputTokens,
         parsed: null,
       };
     }
 
     return {
       ok: true,
+      endpoint,
       status: res.status,
+      errorCategory: "NONE",
       errorCode: null,
       error: null,
       latencyMs,
-      inputTokens: usage.promptTokenCount || 0,
-      outputTokens: usage.candidatesTokenCount || 0,
+      inputTokens,
+      outputTokens,
       parsed,
     };
   } catch (err) {
@@ -137,12 +161,14 @@ export async function runGeminiChatTurn({
     const isTimeout = err?.name === "AbortError";
     return {
       ok: false,
+      endpoint,
       status: isTimeout ? 504 : 0,
+      errorCategory: isTimeout ? "TIMEOUT" : "NETWORK_ERROR",
       errorCode: isTimeout ? "TIMEOUT" : "NETWORK_ERROR",
-      error: String(err?.message || err),
+      error: redactSecrets(err?.message || err),
       latencyMs,
-      inputTokens: 0,
-      outputTokens: 0,
+      inputTokens: null,
+      outputTokens: null,
       parsed: null,
     };
   } finally {

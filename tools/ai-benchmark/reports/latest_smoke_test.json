@@ -1,0 +1,45 @@
+{
+  "executedAt": "2026-12-01T18:11:50.079Z",
+  "mode": "smoke",
+  "openaiChat": [
+    {
+      "provider": "openai",
+      "model": "gpt-4o-mini",
+      "apiKeyDetected": false,
+      "status": "BLOCKED",
+      "reason": "OPENAI_API_KEY environment variable is not set."
+    },
+    {
+      "provider": "openai",
+      "model": "gpt-4.1-mini",
+      "apiKeyDetected": false,
+      "status": "BLOCKED",
+      "reason": "OPENAI_API_KEY environment variable is not set."
+    }
+  ],
+  "geminiChat": [
+    {
+      "provider": "gemini",
+      "model": "gemini-3-flash-preview",
+      "apiKeyDetected": false,
+      "status": "BLOCKED",
+      "reason": "GEMINI_API_KEY environment variable is not set."
+    },
+    {
+      "provider": "gemini",
+      "model": "gemini-2.5-flash",
+      "apiKeyDetected": false,
+      "status": "BLOCKED",
+      "reason": "GEMINI_API_KEY environment variable is not set."
+    }
+  ],
+  "geminiSpecialist": [
+    {
+      "provider": "gemini_specialist",
+      "model": "gemini-2.5-flash",
+      "apiKeyDetected": false,
+      "status": "BLOCKED",
+      "reason": "GEMINI_API_KEY environment variable is not set."
+    }
+  ]
+}

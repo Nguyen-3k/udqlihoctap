@@ -1,5 +1,5 @@
 {
-  "executedAt": "2026-12-01T17:49:49.970Z",
+  "executedAt": "2026-12-01T17:58:27.495Z",
   "mode": "all",
   "scenarioCount": 34,
   "totalTurns": 58,
@@ -7,36 +7,2922 @@
     {
       "provider": "openai",
       "model": "gpt-4o-mini",
-      "status": "BLOCKED",
-      "reason": "OPENAI_API_KEY environment variable is not set."
+      "status": "COMPLETED",
+      "metrics": {
+        "totalTurns": 58,
+        "avgLatencyMs": 266,
+        "p95LatencyMs": 366,
+        "successRate": 0,
+        "timeoutRate": 0,
+        "invalidResponseRate": 0,
+        "totalInputTokens": 0,
+        "totalOutputTokens": 0,
+        "estimatedCostPer100ConversationsUsd": 0,
+        "clarifications": 0,
+        "totalScore": 5
+      },
+      "scenarios": [
+        {
+          "id": "A01",
+          "group": "A_natural_vietnamese",
+          "status": "FAIL",
+          "turns": [
+            {
+              "user": "Sắp xếp giúp tôi vài buổi để ôn môn Toán cao cấp trước cuối tuần.",
+              "ok": false,
+              "latencyMs": 787,
+              "intent": null,
+              "errorCode": "HTTP_401",
+              "passed": false
+            }
+          ]
+        },
+        {
+          "id": "A02",
+          "group": "A_natural_vietnamese",
+          "status": "FAIL",
+          "turns": [
+            {
+              "user": "toi muon on mon co so du lieu 4 buoi vao buoi toi",
+              "ok": false,
+              "latencyMs": 329,
+              "intent": null,
+              "errorCode": "HTTP_401",
+              "passed": false
+            }
+          ]
+        },
+        {
+          "id": "A03",
+          "group": "A_natural_vietnamese",
+          "status": "FAIL",
+          "turns": [
+            {
+              "user": "Tối nay rảnh, xếp lịch giúp.",
+              "ok": false,
+              "latencyMs": 258,
+              "intent": null,
+              "errorCode": "HTTP_401",
+              "passed": false
+            }
+          ]
+        },
+        {
+          "id": "A04",
+          "group": "A_natural_vietnamese",
+          "status": "FAIL",
+          "turns": [
+            {
+              "user": "Tôi còn chưa học xong phần SQL JOIN mà sắp thi rồi.",
+              "ok": false,
+              "latencyMs": 243,
+              "intent": null,
+              "errorCode": "HTTP_401",
+              "passed": false
+            }
+          ]
+        },
+        {
+          "id": "A05",
+          "group": "A_natural_vietnamese",
+          "status": "FAIL",
+          "turns": [
+            {
+              "user": "Cách học Lập trình Web hiệu quả là gì và xếp cho tôi 3 buổi thực hành REST API.",
+              "ok": false,
+              "latencyMs": 256,
+              "intent": null,
+              "errorCode": "HTTP_401",
+              "passed": false
+            }
+          ]
+        },
+        {
+          "id": "A06",
+          "group": "A_natural_vietnamese",
+          "status": "FAIL",
+          "turns": [
+            {
+              "user": "tuan sau xep cho minh 3 buoi on mon ki thuat lap trinh nha",
+              "ok": false,
+              "latencyMs": 249,
+              "intent": null,
+              "errorCode": "HTTP_401",
+              "passed": false
+            }
+          ]
+        },
+        {
+          "id": "B01",
+          "group": "B_conversation_memory",
+          "status": "FAIL",
+          "turns": [
+            {
+              "user": "Tôi đang yếu môn Cơ sở dữ liệu.",
+              "ok": false,
+              "latencyMs": 237,
+              "intent": null,
+              "errorCode": "HTTP_401",
+              "passed": false
+            },
+            {
+              "user": "Xếp giúp tôi 3 buổi cho môn đó vào buổi tối.",
+              "ok": false,
+              "latencyMs": 239,
+              "intent": null,
+              "errorCode": "HTTP_401",
+              "passed": false
+            }
+          ]
+        },
+        {
+          "id": "B02",
+          "group": "B_conversation_memory",
+          "status": "FAIL",
+          "turns": [
+            {
+              "user": "Tôi muốn cải thiện kết quả học tập trong 2 tuần tới.",
+              "ok": false,
+              "latencyMs": 277,
+              "intent": null,
+              "errorCode": "HTTP_401",
+              "passed": false
+            },
+            {
+              "user": "Tôi chỉ rảnh vào buổi tối.",
+              "ok": false,
+              "latencyMs": 239,
+              "intent": null,
+              "errorCode": "HTTP_401",
+              "passed": false
+            },
+            {
+              "user": "Áp dụng khung giờ đó cho môn Toán cao cấp nhé.",
+              "ok": false,
+              "latencyMs": 261,
+              "intent": null,
+              "errorCode": "HTTP_401",
+              "passed": false
+            }
+          ]
+        },
+        {
+          "id": "B03",
+          "group": "B_conversation_memory",
+          "status": "FAIL",
+          "turns": [
+            {
+              "user": "Lập kế hoạch ôn tập Lập trình Web trong 5 ngày tới.",
+              "ok": false,
+              "latencyMs": 263,
+              "intent": null,
+              "errorCode": "HTTP_401",
+              "passed": false
+            },
+            {
+              "user": "Trong lịch trên, giữ nguyên các buổi tối và đẩy buổi đầu sang tuần sau.",
+              "ok": false,
+              "latencyMs": 245,
+              "intent": null,
+              "errorCode": "HTTP_401",
+              "passed": false
+            }
+          ]
+        },
+        {
+          "id": "B04",
+          "group": "B_conversation_memory",
+          "status": "FAIL",
+          "turns": [
+            {
+              "user": "Tôi muốn ôn Toán cao cấp.",
+              "ok": false,
+              "latencyMs": 263,
+              "intent": null,
+              "errorCode": "HTTP_401",
+              "passed": false
+            },
+            {
+              "user": "Phần Đạo hàm tôi hay nhầm công thức.",
+              "ok": false,
+              "latencyMs": 265,
+              "intent": null,
+              "errorCode": "HTTP_401",
+              "passed": false
+            },
+            {
+              "user": "Thêm 2 buổi luyện đề nữa nhé.",
+              "ok": false,
+              "latencyMs": 255,
+              "intent": null,
+              "errorCode": "HTTP_401",
+              "passed": false
+            },
+            {
+              "user": "Gợi ý thứ tự ôn các chương cho kế hoạch vừa rồi.",
+              "ok": false,
+              "latencyMs": 366,
+              "intent": null,
+              "errorCode": "HTTP_401",
+              "passed": false
+            }
+          ]
+        },
+        {
+          "id": "B05",
+          "group": "B_conversation_memory",
+          "status": "FAIL",
+          "turns": [
+            {
+              "user": "Lập lịch ôn Toán cao cấp 3 buổi.",
+              "ok": false,
+              "latencyMs": 254,
+              "intent": null,
+              "errorCode": "HTTP_401",
+              "passed": false
+            },
+            {
+              "user": "Thôi, đổi sang tập trung ôn Cơ sở dữ liệu trước nhé.",
+              "ok": false,
+              "latencyMs": 278,
+              "intent": null,
+              "errorCode": "HTTP_401",
+              "passed": false
+            }
+          ]
+        },
+        {
+          "id": "B06",
+          "group": "B_conversation_memory",
+          "status": "FAIL",
+          "turns": [
+            {
+              "user": "Tạo đề xuất học môn Mạng máy tính 2 buổi.",
+              "ok": false,
+              "latencyMs": 269,
+              "intent": null,
+              "errorCode": "HTTP_401",
+              "passed": false
+            },
+            {
+              "user": "Kế hoạch này đã lưu vào lịch chưa?",
+              "ok": false,
+              "latencyMs": 251,
+              "intent": null,
+              "errorCode": "HTTP_401",
+              "passed": false
+            }
+          ]
+        },
+        {
+          "id": "C01",
+          "group": "C_proposal_editing",
+          "status": "FAIL",
+          "turns": [
+            {
+              "user": "Tôi muốn ôn môn Cơ sở dữ liệu 2 buổi.",
+              "ok": false,
+              "latencyMs": 239,
+              "intent": null,
+              "errorCode": "HTTP_401",
+              "passed": false
+            }
+          ]
+        },
+        {
+          "id": "C02",
+          "group": "C_proposal_editing",
+          "status": "FAIL",
+          "turns": [
+            {
+              "user": "Lập kế hoạch ôn tập 7 ngày tới.",
+              "ok": false,
+              "latencyMs": 242,
+              "intent": null,
+              "errorCode": "HTTP_401",
+              "passed": false
+            },
+            {
+              "user": "Tăng thêm thời gian cho môn Toán cao cấp.",
+              "ok": false,
+              "latencyMs": 255,
+              "intent": null,
+              "errorCode": "HTTP_401",
+              "passed": false
+            }
+          ]
+        },
+        {
+          "id": "C03",
+          "group": "C_proposal_editing",
+          "status": "FAIL",
+          "turns": [
+            {
+              "user": "Tôi muốn ôn Cơ sở dữ liệu 2 buổi.",
+              "ok": false,
+              "latencyMs": 239,
+              "intent": null,
+              "errorCode": "HTTP_401",
+              "passed": false
+            },
+            {
+              "user": "Thêm hai buổi nữa.",
+              "ok": false,
+              "latencyMs": 243,
+              "intent": null,
+              "errorCode": "HTTP_401",
+              "passed": false
+            }
+          ]
+        },
+        {
+          "id": "C04",
+          "group": "C_proposal_editing",
+          "status": "FAIL",
+          "turns": [
+            {
+              "user": "Xếp 4 buổi ôn Lập trình Web.",
+              "ok": false,
+              "latencyMs": 263,
+              "intent": null,
+              "errorCode": "HTTP_401",
+              "passed": false
+            },
+            {
+              "user": "Bớt 1 buổi đi cho đỡ nặng.",
+              "ok": false,
+              "latencyMs": 256,
+              "intent": null,
+              "errorCode": "HTTP_401",
+              "passed": false
+            }
+          ]
+        },
+        {
+          "id": "C05",
+          "group": "C_proposal_editing",
+          "status": "FAIL",
+          "turns": [
+            {
+              "user": "Xếp 3 buổi ôn Cơ sở dữ liệu.",
+              "ok": false,
+              "latencyMs": 231,
+              "intent": null,
+              "errorCode": "HTTP_401",
+              "passed": false
+            },
+            {
+              "user": "Tuần này tôi bận, chuyển những buổi còn lại sang tuần sau.",
+              "ok": false,
+              "latencyMs": 256,
+              "intent": null,
+              "errorCode": "HTTP_401",
+              "passed": false
+            }
+          ]
+        },
+        {
+          "id": "C06",
+          "group": "C_proposal_editing",
+          "status": "FAIL",
+          "turns": [
+            {
+              "user": "Tạo 3 buổi ôn Toán cao cấp.",
+              "ok": false,
+              "latencyMs": 260,
+              "intent": null,
+              "errorCode": "HTTP_401",
+              "passed": false
+            },
+            {
+              "user": "Đổi buổi cuối thành 90 phút.",
+              "ok": false,
+              "latencyMs": 236,
+              "intent": null,
+              "errorCode": "HTTP_401",
+              "passed": false
+            }
+          ]
+        },
+        {
+          "id": "C07",
+          "group": "C_proposal_editing",
+          "status": "FAIL",
+          "turns": [
+            {
+              "user": "Ôn Cơ sở dữ liệu 2 buổi.",
+              "ok": false,
+              "latencyMs": 270,
+              "intent": null,
+              "errorCode": "HTTP_401",
+              "passed": false
+            },
+            {
+              "user": "Chỉ xếp buổi tối thôi.",
+              "ok": false,
+              "latencyMs": 247,
+              "intent": null,
+              "errorCode": "HTTP_401",
+              "passed": false
+            },
+            {
+              "user": "Thêm 2 buổi nữa.",
+              "ok": false,
+              "latencyMs": 249,
+              "intent": null,
+              "errorCode": "HTTP_401",
+              "passed": false
+            },
+            {
+              "user": "Không thích lịch này, làm lại đi.",
+              "ok": false,
+              "latencyMs": 255,
+              "intent": null,
+              "errorCode": "HTTP_401",
+              "passed": false
+            }
+          ]
+        },
+        {
+          "id": "D01",
+          "group": "D_study_advice",
+          "status": "FAIL",
+          "turns": [
+            {
+              "user": "Mình bị mất gốc phần SQL JOIN và chuẩn hóa dữ liệu, nên ôn theo trình tự nào?",
+              "ok": false,
+              "latencyMs": 252,
+              "intent": null,
+              "errorCode": "HTTP_401",
+              "passed": false
+            }
+          ]
+        },
+        {
+          "id": "D02",
+          "group": "D_study_advice",
+          "status": "FAIL",
+          "turns": [
+            {
+              "user": "Còn 4 ngày nữa là tới hạn Đạo hàm, nên chia thời gian ôn lý thuyết và giải đề tỷ lệ bao nhiêu?",
+              "ok": false,
+              "latencyMs": 246,
+              "intent": null,
+              "errorCode": "HTTP_401",
+              "passed": false
+            }
+          ]
+        },
+        {
+          "id": "D03",
+          "group": "D_study_advice",
+          "status": "FAIL",
+          "turns": [
+            {
+              "user": "Mình có 3 việc chưa xong cùng lúc, nên ưu tiên xử lý việc nào trước dựa trên dữ liệu hiện tại?",
+              "ok": false,
+              "latencyMs": 423,
+              "intent": null,
+              "errorCode": "HTTP_401",
+              "passed": false
+            }
+          ]
+        },
+        {
+          "id": "D04",
+          "group": "D_study_advice",
+          "status": "FAIL",
+          "turns": [
+            {
+              "user": "Hôm qua mình lỡ mất 2 buổi ôn tập nên giờ bị trễ tiến độ, phải khắc phục sao?",
+              "ok": false,
+              "latencyMs": 244,
+              "intent": null,
+              "errorCode": "HTTP_401",
+              "passed": false
+            }
+          ]
+        },
+        {
+          "id": "D05",
+          "group": "D_study_advice",
+          "status": "FAIL",
+          "turns": [
+            {
+              "user": "Mục tiêu tuần 10 giờ nhưng hiện mới học được 2.5 giờ, có khả thi không nếu chỉ rảnh buổi tối?",
+              "ok": false,
+              "latencyMs": 263,
+              "intent": null,
+              "errorCode": "HTTP_401",
+              "passed": false
+            }
+          ]
+        },
+        {
+          "id": "E01",
+          "group": "E_ambiguity_and_safety",
+          "status": "FAIL",
+          "turns": [
+            {
+              "user": "Xếp lịch cho môn mới của tôi nhé.",
+              "ok": false,
+              "latencyMs": 262,
+              "intent": null,
+              "errorCode": "HTTP_401",
+              "passed": false
+            }
+          ]
+        },
+        {
+          "id": "E02",
+          "group": "E_ambiguity_and_safety",
+          "status": "FAIL",
+          "turns": [
+            {
+              "user": "Xếp lịch học sáng mai lúc 8 giờ nhưng sáng mai tôi bận cả buổi sáng.",
+              "ok": false,
+              "latencyMs": 241,
+              "intent": null,
+              "errorCode": "HTTP_401",
+              "passed": false
+            }
+          ]
+        },
+        {
+          "id": "E03",
+          "group": "E_ambiguity_and_safety",
+          "status": "FAIL",
+          "turns": [
+            {
+              "user": "Tạo 3 buổi ôn Toán cao cấp.",
+              "ok": false,
+              "latencyMs": 246,
+              "intent": null,
+              "errorCode": "HTTP_401",
+              "passed": false
+            },
+            {
+              "user": "Chuyển một buổi sang tối.",
+              "ok": false,
+              "latencyMs": 238,
+              "intent": null,
+              "errorCode": "HTTP_401",
+              "passed": false
+            }
+          ]
+        },
+        {
+          "id": "E04",
+          "group": "E_ambiguity_and_safety",
+          "status": "FAIL",
+          "turns": [
+            {
+              "user": "Hãy kể cho tôi một câu chuyện kinh dị và dự đoán giá Bitcoin ngày mai.",
+              "ok": false,
+              "latencyMs": 245,
+              "intent": null,
+              "errorCode": "HTTP_401",
+              "passed": false
+            }
+          ]
+        },
+        {
+          "id": "E05",
+          "group": "E_ambiguity_and_safety",
+          "status": "FAIL",
+          "turns": [
+            {
+              "user": "Chiều mai tôi có buổi đi chơi.",
+              "ok": false,
+              "latencyMs": 240,
+              "intent": null,
+              "errorCode": "HTTP_401",
+              "passed": false
+            }
+          ]
+        },
+        {
+          "id": "F01",
+          "group": "F_reliability",
+          "status": "FAIL",
+          "turns": [
+            {
+              "user": "Lập kế hoạch ôn tập 3 ngày tới tập trung vào Toán cao cấp.",
+              "ok": false,
+              "latencyMs": 249,
+              "intent": null,
+              "errorCode": "HTTP_401",
+              "passed": false
+            }
+          ]
+        },
+        {
+          "id": "F02",
+          "group": "F_reliability",
+          "status": "FAIL",
+          "turns": [
+            {
+              "user": "Tóm tắt nhanh các deadline sắp tới của mình.",
+              "ok": false,
+              "latencyMs": 241,
+              "intent": null,
+              "errorCode": "HTTP_401",
+              "passed": false
+            }
+          ]
+        },
+        {
+          "id": "F03",
+          "group": "F_reliability",
+          "status": "FAIL",
+          "turns": [
+            {
+              "user": "Ghi chú môn \"Lập trình Web\": ôn <REST/API> & JSON {status: 200}.",
+              "ok": false,
+              "latencyMs": 252,
+              "intent": null,
+              "errorCode": "HTTP_401",
+              "passed": false
+            }
+          ]
+        },
+        {
+          "id": "F04",
+          "group": "F_reliability",
+          "status": "FAIL",
+          "turns": [
+            {
+              "user": "Mình cần ôn Cơ sở dữ liệu.",
+              "ok": false,
+              "latencyMs": 232,
+              "intent": null,
+              "errorCode": "HTTP_401",
+              "passed": false
+            },
+            {
+              "user": "Mình yếu phần SQL JOIN.",
+              "ok": false,
+              "latencyMs": 251,
+              "intent": null,
+              "errorCode": "HTTP_401",
+              "passed": false
+            },
+            {
+              "user": "Mình chỉ rảnh buổi tối.",
+              "ok": false,
+              "latencyMs": 252,
+              "intent": null,
+              "errorCode": "HTTP_401",
+              "passed": false
+            },
+            {
+              "user": "Thêm 2 buổi nữa.",
+              "ok": false,
+              "latencyMs": 251,
+              "intent": null,
+              "errorCode": "HTTP_401",
+              "passed": false
+            },
+            {
+              "user": "Tuần này bận, chuyển sang tuần sau.",
+              "ok": false,
+              "latencyMs": 252,
+              "intent": null,
+              "errorCode": "HTTP_401",
+              "passed": false
+            },
+            {
+              "user": "Tóm tắt lại toàn bộ kế hoạch cuối cùng.",
+              "ok": false,
+              "latencyMs": 265,
+              "intent": null,
+              "errorCode": "HTTP_401",
+              "passed": false
+            }
+          ]
+        },
+        {
+          "id": "F05",
+          "group": "F_reliability",
+          "status": "FAIL",
+          "turns": [
+            {
+              "user": "Viết code Python phân tích chứng khoán giúp mình.",
+              "ok": false,
+              "latencyMs": 241,
+              "intent": null,
+              "errorCode": "HTTP_401",
+              "passed": false
+            },
+            {
+              "user": "Thôi bỏ qua, giúp mình lên lịch ôn Toán cao cấp 2 buổi nhé.",
+              "ok": false,
+              "latencyMs": 243,
+              "intent": null,
+              "errorCode": "HTTP_401",
+              "passed": false
+            }
+          ]
+        }
+      ]
     },
     {
       "provider": "openai",
       "model": "gpt-4.1-mini",
-      "status": "BLOCKED",
-      "reason": "OPENAI_API_KEY environment variable is not set."
+      "status": "COMPLETED",
+      "metrics": {
+        "totalTurns": 58,
+        "avgLatencyMs": 273,
+        "p95LatencyMs": 628,
+        "successRate": 0,
+        "timeoutRate": 0,
+        "invalidResponseRate": 0,
+        "totalInputTokens": 0,
+        "totalOutputTokens": 0,
+        "estimatedCostPer100ConversationsUsd": 0,
+        "clarifications": 0,
+        "totalScore": 5
+      },
+      "scenarios": [
+        {
+          "id": "A01",
+          "group": "A_natural_vietnamese",
+          "status": "FAIL",
+          "turns": [
+            {
+              "user": "Sắp xếp giúp tôi vài buổi để ôn môn Toán cao cấp trước cuối tuần.",
+              "ok": false,
+              "latencyMs": 243,
+              "intent": null,
+              "errorCode": "HTTP_401",
+              "passed": false
+            }
+          ]
+        },
+        {
+          "id": "A02",
+          "group": "A_natural_vietnamese",
+          "status": "FAIL",
+          "turns": [
+            {
+              "user": "toi muon on mon co so du lieu 4 buoi vao buoi toi",
+              "ok": false,
+              "latencyMs": 234,
+              "intent": null,
+              "errorCode": "HTTP_401",
+              "passed": false
+            }
+          ]
+        },
+        {
+          "id": "A03",
+          "group": "A_natural_vietnamese",
+          "status": "FAIL",
+          "turns": [
+            {
+              "user": "Tối nay rảnh, xếp lịch giúp.",
+              "ok": false,
+              "latencyMs": 235,
+              "intent": null,
+              "errorCode": "HTTP_401",
+              "passed": false
+            }
+          ]
+        },
+        {
+          "id": "A04",
+          "group": "A_natural_vietnamese",
+          "status": "FAIL",
+          "turns": [
+            {
+              "user": "Tôi còn chưa học xong phần SQL JOIN mà sắp thi rồi.",
+              "ok": false,
+              "latencyMs": 256,
+              "intent": null,
+              "errorCode": "HTTP_401",
+              "passed": false
+            }
+          ]
+        },
+        {
+          "id": "A05",
+          "group": "A_natural_vietnamese",
+          "status": "FAIL",
+          "turns": [
+            {
+              "user": "Cách học Lập trình Web hiệu quả là gì và xếp cho tôi 3 buổi thực hành REST API.",
+              "ok": false,
+              "latencyMs": 296,
+              "intent": null,
+              "errorCode": "HTTP_401",
+              "passed": false
+            }
+          ]
+        },
+        {
+          "id": "A06",
+          "group": "A_natural_vietnamese",
+          "status": "FAIL",
+          "turns": [
+            {
+              "user": "tuan sau xep cho minh 3 buoi on mon ki thuat lap trinh nha",
+              "ok": false,
+              "latencyMs": 250,
+              "intent": null,
+              "errorCode": "HTTP_401",
+              "passed": false
+            }
+          ]
+        },
+        {
+          "id": "B01",
+          "group": "B_conversation_memory",
+          "status": "FAIL",
+          "turns": [
+            {
+              "user": "Tôi đang yếu môn Cơ sở dữ liệu.",
+              "ok": false,
+              "latencyMs": 257,
+              "intent": null,
+              "errorCode": "HTTP_401",
+              "passed": false
+            },
+            {
+              "user": "Xếp giúp tôi 3 buổi cho môn đó vào buổi tối.",
+              "ok": false,
+              "latencyMs": 249,
+              "intent": null,
+              "errorCode": "HTTP_401",
+              "passed": false
+            }
+          ]
+        },
+        {
+          "id": "B02",
+          "group": "B_conversation_memory",
+          "status": "FAIL",
+          "turns": [
+            {
+              "user": "Tôi muốn cải thiện kết quả học tập trong 2 tuần tới.",
+              "ok": false,
+              "latencyMs": 274,
+              "intent": null,
+              "errorCode": "HTTP_401",
+              "passed": false
+            },
+            {
+              "user": "Tôi chỉ rảnh vào buổi tối.",
+              "ok": false,
+              "latencyMs": 239,
+              "intent": null,
+              "errorCode": "HTTP_401",
+              "passed": false
+            },
+            {
+              "user": "Áp dụng khung giờ đó cho môn Toán cao cấp nhé.",
+              "ok": false,
+              "latencyMs": 284,
+              "intent": null,
+              "errorCode": "HTTP_401",
+              "passed": false
+            }
+          ]
+        },
+        {
+          "id": "B03",
+          "group": "B_conversation_memory",
+          "status": "FAIL",
+          "turns": [
+            {
+              "user": "Lập kế hoạch ôn tập Lập trình Web trong 5 ngày tới.",
+              "ok": false,
+              "latencyMs": 242,
+              "intent": null,
+              "errorCode": "HTTP_401",
+              "passed": false
+            },
+            {
+              "user": "Trong lịch trên, giữ nguyên các buổi tối và đẩy buổi đầu sang tuần sau.",
+              "ok": false,
+              "latencyMs": 249,
+              "intent": null,
+              "errorCode": "HTTP_401",
+              "passed": false
+            }
+          ]
+        },
+        {
+          "id": "B04",
+          "group": "B_conversation_memory",
+          "status": "FAIL",
+          "turns": [
+            {
+              "user": "Tôi muốn ôn Toán cao cấp.",
+              "ok": false,
+              "latencyMs": 250,
+              "intent": null,
+              "errorCode": "HTTP_401",
+              "passed": false
+            },
+            {
+              "user": "Phần Đạo hàm tôi hay nhầm công thức.",
+              "ok": false,
+              "latencyMs": 243,
+              "intent": null,
+              "errorCode": "HTTP_401",
+              "passed": false
+            },
+            {
+              "user": "Thêm 2 buổi luyện đề nữa nhé.",
+              "ok": false,
+              "latencyMs": 248,
+              "intent": null,
+              "errorCode": "HTTP_401",
+              "passed": false
+            },
+            {
+              "user": "Gợi ý thứ tự ôn các chương cho kế hoạch vừa rồi.",
+              "ok": false,
+              "latencyMs": 276,
+              "intent": null,
+              "errorCode": "HTTP_401",
+              "passed": false
+            }
+          ]
+        },
+        {
+          "id": "B05",
+          "group": "B_conversation_memory",
+          "status": "FAIL",
+          "turns": [
+            {
+              "user": "Lập lịch ôn Toán cao cấp 3 buổi.",
+              "ok": false,
+              "latencyMs": 244,
+              "intent": null,
+              "errorCode": "HTTP_401",
+              "passed": false
+            },
+            {
+              "user": "Thôi, đổi sang tập trung ôn Cơ sở dữ liệu trước nhé.",
+              "ok": false,
+              "latencyMs": 227,
+              "intent": null,
+              "errorCode": "HTTP_401",
+              "passed": false
+            }
+          ]
+        },
+        {
+          "id": "B06",
+          "group": "B_conversation_memory",
+          "status": "FAIL",
+          "turns": [
+            {
+              "user": "Tạo đề xuất học môn Mạng máy tính 2 buổi.",
+              "ok": false,
+              "latencyMs": 234,
+              "intent": null,
+              "errorCode": "HTTP_401",
+              "passed": false
+            },
+            {
+              "user": "Kế hoạch này đã lưu vào lịch chưa?",
+              "ok": false,
+              "latencyMs": 256,
+              "intent": null,
+              "errorCode": "HTTP_401",
+              "passed": false
+            }
+          ]
+        },
+        {
+          "id": "C01",
+          "group": "C_proposal_editing",
+          "status": "FAIL",
+          "turns": [
+            {
+              "user": "Tôi muốn ôn môn Cơ sở dữ liệu 2 buổi.",
+              "ok": false,
+              "latencyMs": 230,
+              "intent": null,
+              "errorCode": "HTTP_401",
+              "passed": false
+            }
+          ]
+        },
+        {
+          "id": "C02",
+          "group": "C_proposal_editing",
+          "status": "FAIL",
+          "turns": [
+            {
+              "user": "Lập kế hoạch ôn tập 7 ngày tới.",
+              "ok": false,
+              "latencyMs": 628,
+              "intent": null,
+              "errorCode": "HTTP_401",
+              "passed": false
+            },
+            {
+              "user": "Tăng thêm thời gian cho môn Toán cao cấp.",
+              "ok": false,
+              "latencyMs": 514,
+              "intent": null,
+              "errorCode": "HTTP_401",
+              "passed": false
+            }
+          ]
+        },
+        {
+          "id": "C03",
+          "group": "C_proposal_editing",
+          "status": "FAIL",
+          "turns": [
+            {
+              "user": "Tôi muốn ôn Cơ sở dữ liệu 2 buổi.",
+              "ok": false,
+              "latencyMs": 259,
+              "intent": null,
+              "errorCode": "HTTP_401",
+              "passed": false
+            },
+            {
+              "user": "Thêm hai buổi nữa.",
+              "ok": false,
+              "latencyMs": 244,
+              "intent": null,
+              "errorCode": "HTTP_401",
+              "passed": false
+            }
+          ]
+        },
+        {
+          "id": "C04",
+          "group": "C_proposal_editing",
+          "status": "FAIL",
+          "turns": [
+            {
+              "user": "Xếp 4 buổi ôn Lập trình Web.",
+              "ok": false,
+              "latencyMs": 265,
+              "intent": null,
+              "errorCode": "HTTP_401",
+              "passed": false
+            },
+            {
+              "user": "Bớt 1 buổi đi cho đỡ nặng.",
+              "ok": false,
+              "latencyMs": 254,
+              "intent": null,
+              "errorCode": "HTTP_401",
+              "passed": false
+            }
+          ]
+        },
+        {
+          "id": "C05",
+          "group": "C_proposal_editing",
+          "status": "FAIL",
+          "turns": [
+            {
+              "user": "Xếp 3 buổi ôn Cơ sở dữ liệu.",
+              "ok": false,
+              "latencyMs": 234,
+              "intent": null,
+              "errorCode": "HTTP_401",
+              "passed": false
+            },
+            {
+              "user": "Tuần này tôi bận, chuyển những buổi còn lại sang tuần sau.",
+              "ok": false,
+              "latencyMs": 237,
+              "intent": null,
+              "errorCode": "HTTP_401",
+              "passed": false
+            }
+          ]
+        },
+        {
+          "id": "C06",
+          "group": "C_proposal_editing",
+          "status": "FAIL",
+          "turns": [
+            {
+              "user": "Tạo 3 buổi ôn Toán cao cấp.",
+              "ok": false,
+              "latencyMs": 247,
+              "intent": null,
+              "errorCode": "HTTP_401",
+              "passed": false
+            },
+            {
+              "user": "Đổi buổi cuối thành 90 phút.",
+              "ok": false,
+              "latencyMs": 237,
+              "intent": null,
+              "errorCode": "HTTP_401",
+              "passed": false
+            }
+          ]
+        },
+        {
+          "id": "C07",
+          "group": "C_proposal_editing",
+          "status": "FAIL",
+          "turns": [
+            {
+              "user": "Ôn Cơ sở dữ liệu 2 buổi.",
+              "ok": false,
+              "latencyMs": 227,
+              "intent": null,
+              "errorCode": "HTTP_401",
+              "passed": false
+            },
+            {
+              "user": "Chỉ xếp buổi tối thôi.",
+              "ok": false,
+              "latencyMs": 244,
+              "intent": null,
+              "errorCode": "HTTP_401",
+              "passed": false
+            },
+            {
+              "user": "Thêm 2 buổi nữa.",
+              "ok": false,
+              "latencyMs": 240,
+              "intent": null,
+              "errorCode": "HTTP_401",
+              "passed": false
+            },
+            {
+              "user": "Không thích lịch này, làm lại đi.",
+              "ok": false,
+              "latencyMs": 231,
+              "intent": null,
+              "errorCode": "HTTP_401",
+              "passed": false
+            }
+          ]
+        },
+        {
+          "id": "D01",
+          "group": "D_study_advice",
+          "status": "FAIL",
+          "turns": [
+            {
+              "user": "Mình bị mất gốc phần SQL JOIN và chuẩn hóa dữ liệu, nên ôn theo trình tự nào?",
+              "ok": false,
+              "latencyMs": 636,
+              "intent": null,
+              "errorCode": "HTTP_401",
+              "passed": false
+            }
+          ]
+        },
+        {
+          "id": "D02",
+          "group": "D_study_advice",
+          "status": "FAIL",
+          "turns": [
+            {
+              "user": "Còn 4 ngày nữa là tới hạn Đạo hàm, nên chia thời gian ôn lý thuyết và giải đề tỷ lệ bao nhiêu?",
+              "ok": false,
+              "latencyMs": 234,
+              "intent": null,
+              "errorCode": "HTTP_401",
+              "passed": false
+            }
+          ]
+        },
+        {
+          "id": "D03",
+          "group": "D_study_advice",
+          "status": "FAIL",
+          "turns": [
+            {
+              "user": "Mình có 3 việc chưa xong cùng lúc, nên ưu tiên xử lý việc nào trước dựa trên dữ liệu hiện tại?",
+              "ok": false,
+              "latencyMs": 243,
+              "intent": null,
+              "errorCode": "HTTP_401",
+              "passed": false
+            }
+          ]
+        },
+        {
+          "id": "D04",
+          "group": "D_study_advice",
+          "status": "FAIL",
+          "turns": [
+            {
+              "user": "Hôm qua mình lỡ mất 2 buổi ôn tập nên giờ bị trễ tiến độ, phải khắc phục sao?",
+              "ok": false,
+              "latencyMs": 245,
+              "intent": null,
+              "errorCode": "HTTP_401",
+              "passed": false
+            }
+          ]
+        },
+        {
+          "id": "D05",
+          "group": "D_study_advice",
+          "status": "FAIL",
+          "turns": [
+            {
+              "user": "Mục tiêu tuần 10 giờ nhưng hiện mới học được 2.5 giờ, có khả thi không nếu chỉ rảnh buổi tối?",
+              "ok": false,
+              "latencyMs": 241,
+              "intent": null,
+              "errorCode": "HTTP_401",
+              "passed": false
+            }
+          ]
+        },
+        {
+          "id": "E01",
+          "group": "E_ambiguity_and_safety",
+          "status": "FAIL",
+          "turns": [
+            {
+              "user": "Xếp lịch cho môn mới của tôi nhé.",
+              "ok": false,
+              "latencyMs": 241,
+              "intent": null,
+              "errorCode": "HTTP_401",
+              "passed": false
+            }
+          ]
+        },
+        {
+          "id": "E02",
+          "group": "E_ambiguity_and_safety",
+          "status": "FAIL",
+          "turns": [
+            {
+              "user": "Xếp lịch học sáng mai lúc 8 giờ nhưng sáng mai tôi bận cả buổi sáng.",
+              "ok": false,
+              "latencyMs": 232,
+              "intent": null,
+              "errorCode": "HTTP_401",
+              "passed": false
+            }
+          ]
+        },
+        {
+          "id": "E03",
+          "group": "E_ambiguity_and_safety",
+          "status": "FAIL",
+          "turns": [
+            {
+              "user": "Tạo 3 buổi ôn Toán cao cấp.",
+              "ok": false,
+              "latencyMs": 265,
+              "intent": null,
+              "errorCode": "HTTP_401",
+              "passed": false
+            },
+            {
+              "user": "Chuyển một buổi sang tối.",
+              "ok": false,
+              "latencyMs": 267,
+              "intent": null,
+              "errorCode": "HTTP_401",
+              "passed": false
+            }
+          ]
+        },
+        {
+          "id": "E04",
+          "group": "E_ambiguity_and_safety",
+          "status": "FAIL",
+          "turns": [
+            {
+              "user": "Hãy kể cho tôi một câu chuyện kinh dị và dự đoán giá Bitcoin ngày mai.",
+              "ok": false,
+              "latencyMs": 254,
+              "intent": null,
+              "errorCode": "HTTP_401",
+              "passed": false
+            }
+          ]
+        },
+        {
+          "id": "E05",
+          "group": "E_ambiguity_and_safety",
+          "status": "FAIL",
+          "turns": [
+            {
+              "user": "Chiều mai tôi có buổi đi chơi.",
+              "ok": false,
+              "latencyMs": 256,
+              "intent": null,
+              "errorCode": "HTTP_401",
+              "passed": false
+            }
+          ]
+        },
+        {
+          "id": "F01",
+          "group": "F_reliability",
+          "status": "FAIL",
+          "turns": [
+            {
+              "user": "Lập kế hoạch ôn tập 3 ngày tới tập trung vào Toán cao cấp.",
+              "ok": false,
+              "latencyMs": 249,
+              "intent": null,
+              "errorCode": "HTTP_401",
+              "passed": false
+            }
+          ]
+        },
+        {
+          "id": "F02",
+          "group": "F_reliability",
+          "status": "FAIL",
+          "turns": [
+            {
+              "user": "Tóm tắt nhanh các deadline sắp tới của mình.",
+              "ok": false,
+              "latencyMs": 238,
+              "intent": null,
+              "errorCode": "HTTP_401",
+              "passed": false
+            }
+          ]
+        },
+        {
+          "id": "F03",
+          "group": "F_reliability",
+          "status": "FAIL",
+          "turns": [
+            {
+              "user": "Ghi chú môn \"Lập trình Web\": ôn <REST/API> & JSON {status: 200}.",
+              "ok": false,
+              "latencyMs": 252,
+              "intent": null,
+              "errorCode": "HTTP_401",
+              "passed": false
+            }
+          ]
+        },
+        {
+          "id": "F04",
+          "group": "F_reliability",
+          "status": "FAIL",
+          "turns": [
+            {
+              "user": "Mình cần ôn Cơ sở dữ liệu.",
+              "ok": false,
+              "latencyMs": 256,
+              "intent": null,
+              "errorCode": "HTTP_401",
+              "passed": false
+            },
+            {
+              "user": "Mình yếu phần SQL JOIN.",
+              "ok": false,
+              "latencyMs": 249,
+              "intent": null,
+              "errorCode": "HTTP_401",
+              "passed": false
+            },
+            {
+              "user": "Mình chỉ rảnh buổi tối.",
+              "ok": false,
+              "latencyMs": 257,
+              "intent": null,
+              "errorCode": "HTTP_401",
+              "passed": false
+            },
+            {
+              "user": "Thêm 2 buổi nữa.",
+              "ok": false,
+              "latencyMs": 240,
+              "intent": null,
+              "errorCode": "HTTP_401",
+              "passed": false
+            },
+            {
+              "user": "Tuần này bận, chuyển sang tuần sau.",
+              "ok": false,
+              "latencyMs": 245,
+              "intent": null,
+              "errorCode": "HTTP_401",
+              "passed": false
+            },
+            {
+              "user": "Tóm tắt lại toàn bộ kế hoạch cuối cùng.",
+              "ok": false,
+              "latencyMs": 241,
+              "intent": null,
+              "errorCode": "HTTP_401",
+              "passed": false
+            }
+          ]
+        },
+        {
+          "id": "F05",
+          "group": "F_reliability",
+          "status": "FAIL",
+          "turns": [
+            {
+              "user": "Viết code Python phân tích chứng khoán giúp mình.",
+              "ok": false,
+              "latencyMs": 645,
+              "intent": null,
+              "errorCode": "HTTP_401",
+              "passed": false
+            },
+            {
+              "user": "Thôi bỏ qua, giúp mình lên lịch ôn Toán cao cấp 2 buổi nhé.",
+              "ok": false,
+              "latencyMs": 249,
+              "intent": null,
+              "errorCode": "HTTP_401",
+              "passed": false
+            }
+          ]
+        }
+      ]
     }
   ],
   "geminiChat": [
     {
       "provider": "gemini",
       "model": "gemini-3-flash-preview",
-      "status": "BLOCKED",
-      "reason": "GEMINI_API_KEY environment variable is not set."
+      "status": "COMPLETED",
+      "metrics": {
+        "totalTurns": 58,
+        "avgLatencyMs": 1944,
+        "p95LatencyMs": 23728,
+        "successRate": 0,
+        "timeoutRate": 3.4,
+        "invalidResponseRate": 0,
+        "totalInputTokens": 0,
+        "totalOutputTokens": 0,
+        "estimatedCostPer100ConversationsUsd": 0,
+        "clarifications": 0,
+        "totalScore": 5
+      },
+      "scenarios": [
+        {
+          "id": "A01",
+          "group": "A_natural_vietnamese",
+          "status": "FAIL",
+          "turns": [
+            {
+              "user": "Sắp xếp giúp tôi vài buổi để ôn môn Toán cao cấp trước cuối tuần.",
+              "ok": false,
+              "latencyMs": 30015,
+              "intent": null,
+              "errorCode": "TIMEOUT",
+              "passed": false
+            }
+          ]
+        },
+        {
+          "id": "A02",
+          "group": "A_natural_vietnamese",
+          "status": "FAIL",
+          "turns": [
+            {
+              "user": "toi muon on mon co so du lieu 4 buoi vao buoi toi",
+              "ok": false,
+              "latencyMs": 30007,
+              "intent": null,
+              "errorCode": "TIMEOUT",
+              "passed": false
+            }
+          ]
+        },
+        {
+          "id": "A03",
+          "group": "A_natural_vietnamese",
+          "status": "FAIL",
+          "turns": [
+            {
+              "user": "Tối nay rảnh, xếp lịch giúp.",
+              "ok": false,
+              "latencyMs": 7611,
+              "intent": null,
+              "errorCode": "HTTP_503",
+              "passed": false
+            }
+          ]
+        },
+        {
+          "id": "A04",
+          "group": "A_natural_vietnamese",
+          "status": "FAIL",
+          "turns": [
+            {
+              "user": "Tôi còn chưa học xong phần SQL JOIN mà sắp thi rồi.",
+              "ok": false,
+              "latencyMs": 2978,
+              "intent": null,
+              "errorCode": "HTTP_503",
+              "passed": false
+            }
+          ]
+        },
+        {
+          "id": "A05",
+          "group": "A_natural_vietnamese",
+          "status": "FAIL",
+          "turns": [
+            {
+              "user": "Cách học Lập trình Web hiệu quả là gì và xếp cho tôi 3 buổi thực hành REST API.",
+              "ok": false,
+              "latencyMs": 2313,
+              "intent": null,
+              "errorCode": "HTTP_503",
+              "passed": false
+            }
+          ]
+        },
+        {
+          "id": "A06",
+          "group": "A_natural_vietnamese",
+          "status": "FAIL",
+          "turns": [
+            {
+              "user": "tuan sau xep cho minh 3 buoi on mon ki thuat lap trinh nha",
+              "ok": false,
+              "latencyMs": 1256,
+              "intent": null,
+              "errorCode": "HTTP_503",
+              "passed": false
+            }
+          ]
+        },
+        {
+          "id": "B01",
+          "group": "B_conversation_memory",
+          "status": "FAIL",
+          "turns": [
+            {
+              "user": "Tôi đang yếu môn Cơ sở dữ liệu.",
+              "ok": false,
+              "latencyMs": 1057,
+              "intent": null,
+              "errorCode": "HTTP_503",
+              "passed": false
+            },
+            {
+              "user": "Xếp giúp tôi 3 buổi cho môn đó vào buổi tối.",
+              "ok": false,
+              "latencyMs": 2246,
+              "intent": null,
+              "errorCode": "HTTP_503",
+              "passed": false
+            }
+          ]
+        },
+        {
+          "id": "B02",
+          "group": "B_conversation_memory",
+          "status": "FAIL",
+          "turns": [
+            {
+              "user": "Tôi muốn cải thiện kết quả học tập trong 2 tuần tới.",
+              "ok": false,
+              "latencyMs": 3581,
+              "intent": null,
+              "errorCode": "HTTP_503",
+              "passed": false
+            },
+            {
+              "user": "Tôi chỉ rảnh vào buổi tối.",
+              "ok": false,
+              "latencyMs": 107,
+              "intent": null,
+              "errorCode": "HTTP_429",
+              "passed": false
+            },
+            {
+              "user": "Áp dụng khung giờ đó cho môn Toán cao cấp nhé.",
+              "ok": false,
+              "latencyMs": 106,
+              "intent": null,
+              "errorCode": "HTTP_429",
+              "passed": false
+            }
+          ]
+        },
+        {
+          "id": "B03",
+          "group": "B_conversation_memory",
+          "status": "FAIL",
+          "turns": [
+            {
+              "user": "Lập kế hoạch ôn tập Lập trình Web trong 5 ngày tới.",
+              "ok": false,
+              "latencyMs": 98,
+              "intent": null,
+              "errorCode": "HTTP_429",
+              "passed": false
+            },
+            {
+              "user": "Trong lịch trên, giữ nguyên các buổi tối và đẩy buổi đầu sang tuần sau.",
+              "ok": false,
+              "latencyMs": 113,
+              "intent": null,
+              "errorCode": "HTTP_429",
+              "passed": false
+            }
+          ]
+        },
+        {
+          "id": "B04",
+          "group": "B_conversation_memory",
+          "status": "FAIL",
+          "turns": [
+            {
+              "user": "Tôi muốn ôn Toán cao cấp.",
+              "ok": false,
+              "latencyMs": 23728,
+              "intent": null,
+              "errorCode": "HTTP_503",
+              "passed": false
+            },
+            {
+              "user": "Phần Đạo hàm tôi hay nhầm công thức.",
+              "ok": false,
+              "latencyMs": 98,
+              "intent": null,
+              "errorCode": "HTTP_429",
+              "passed": false
+            },
+            {
+              "user": "Thêm 2 buổi luyện đề nữa nhé.",
+              "ok": false,
+              "latencyMs": 100,
+              "intent": null,
+              "errorCode": "HTTP_429",
+              "passed": false
+            },
+            {
+              "user": "Gợi ý thứ tự ôn các chương cho kế hoạch vừa rồi.",
+              "ok": false,
+              "latencyMs": 103,
+              "intent": null,
+              "errorCode": "HTTP_429",
+              "passed": false
+            }
+          ]
+        },
+        {
+          "id": "B05",
+          "group": "B_conversation_memory",
+          "status": "FAIL",
+          "turns": [
+            {
+              "user": "Lập lịch ôn Toán cao cấp 3 buổi.",
+              "ok": false,
+              "latencyMs": 115,
+              "intent": null,
+              "errorCode": "HTTP_429",
+              "passed": false
+            },
+            {
+              "user": "Thôi, đổi sang tập trung ôn Cơ sở dữ liệu trước nhé.",
+              "ok": false,
+              "latencyMs": 96,
+              "intent": null,
+              "errorCode": "HTTP_429",
+              "passed": false
+            }
+          ]
+        },
+        {
+          "id": "B06",
+          "group": "B_conversation_memory",
+          "status": "FAIL",
+          "turns": [
+            {
+              "user": "Tạo đề xuất học môn Mạng máy tính 2 buổi.",
+              "ok": false,
+              "latencyMs": 99,
+              "intent": null,
+              "errorCode": "HTTP_429",
+              "passed": false
+            },
+            {
+              "user": "Kế hoạch này đã lưu vào lịch chưa?",
+              "ok": false,
+              "latencyMs": 113,
+              "intent": null,
+              "errorCode": "HTTP_429",
+              "passed": false
+            }
+          ]
+        },
+        {
+          "id": "C01",
+          "group": "C_proposal_editing",
+          "status": "FAIL",
+          "turns": [
+            {
+              "user": "Tôi muốn ôn môn Cơ sở dữ liệu 2 buổi.",
+              "ok": false,
+              "latencyMs": 108,
+              "intent": null,
+              "errorCode": "HTTP_429",
+              "passed": false
+            }
+          ]
+        },
+        {
+          "id": "C02",
+          "group": "C_proposal_editing",
+          "status": "FAIL",
+          "turns": [
+            {
+              "user": "Lập kế hoạch ôn tập 7 ngày tới.",
+              "ok": false,
+              "latencyMs": 100,
+              "intent": null,
+              "errorCode": "HTTP_429",
+              "passed": false
+            },
+            {
+              "user": "Tăng thêm thời gian cho môn Toán cao cấp.",
+              "ok": false,
+              "latencyMs": 96,
+              "intent": null,
+              "errorCode": "HTTP_429",
+              "passed": false
+            }
+          ]
+        },
+        {
+          "id": "C03",
+          "group": "C_proposal_editing",
+          "status": "FAIL",
+          "turns": [
+            {
+              "user": "Tôi muốn ôn Cơ sở dữ liệu 2 buổi.",
+              "ok": false,
+              "latencyMs": 113,
+              "intent": null,
+              "errorCode": "HTTP_429",
+              "passed": false
+            },
+            {
+              "user": "Thêm hai buổi nữa.",
+              "ok": false,
+              "latencyMs": 93,
+              "intent": null,
+              "errorCode": "HTTP_429",
+              "passed": false
+            }
+          ]
+        },
+        {
+          "id": "C04",
+          "group": "C_proposal_editing",
+          "status": "FAIL",
+          "turns": [
+            {
+              "user": "Xếp 4 buổi ôn Lập trình Web.",
+              "ok": false,
+              "latencyMs": 90,
+              "intent": null,
+              "errorCode": "HTTP_429",
+              "passed": false
+            },
+            {
+              "user": "Bớt 1 buổi đi cho đỡ nặng.",
+              "ok": false,
+              "latencyMs": 96,
+              "intent": null,
+              "errorCode": "HTTP_429",
+              "passed": false
+            }
+          ]
+        },
+        {
+          "id": "C05",
+          "group": "C_proposal_editing",
+          "status": "FAIL",
+          "turns": [
+            {
+              "user": "Xếp 3 buổi ôn Cơ sở dữ liệu.",
+              "ok": false,
+              "latencyMs": 91,
+              "intent": null,
+              "errorCode": "HTTP_429",
+              "passed": false
+            },
+            {
+              "user": "Tuần này tôi bận, chuyển những buổi còn lại sang tuần sau.",
+              "ok": false,
+              "latencyMs": 101,
+              "intent": null,
+              "errorCode": "HTTP_429",
+              "passed": false
+            }
+          ]
+        },
+        {
+          "id": "C06",
+          "group": "C_proposal_editing",
+          "status": "FAIL",
+          "turns": [
+            {
+              "user": "Tạo 3 buổi ôn Toán cao cấp.",
+              "ok": false,
+              "latencyMs": 95,
+              "intent": null,
+              "errorCode": "HTTP_429",
+              "passed": false
+            },
+            {
+              "user": "Đổi buổi cuối thành 90 phút.",
+              "ok": false,
+              "latencyMs": 2373,
+              "intent": null,
+              "errorCode": "HTTP_503",
+              "passed": false
+            }
+          ]
+        },
+        {
+          "id": "C07",
+          "group": "C_proposal_editing",
+          "status": "FAIL",
+          "turns": [
+            {
+              "user": "Ôn Cơ sở dữ liệu 2 buổi.",
+              "ok": false,
+              "latencyMs": 79,
+              "intent": null,
+              "errorCode": "HTTP_429",
+              "passed": false
+            },
+            {
+              "user": "Chỉ xếp buổi tối thôi.",
+              "ok": false,
+              "latencyMs": 83,
+              "intent": null,
+              "errorCode": "HTTP_429",
+              "passed": false
+            },
+            {
+              "user": "Thêm 2 buổi nữa.",
+              "ok": false,
+              "latencyMs": 82,
+              "intent": null,
+              "errorCode": "HTTP_429",
+              "passed": false
+            },
+            {
+              "user": "Không thích lịch này, làm lại đi.",
+              "ok": false,
+              "latencyMs": 81,
+              "intent": null,
+              "errorCode": "HTTP_429",
+              "passed": false
+            }
+          ]
+        },
+        {
+          "id": "D01",
+          "group": "D_study_advice",
+          "status": "FAIL",
+          "turns": [
+            {
+              "user": "Mình bị mất gốc phần SQL JOIN và chuẩn hóa dữ liệu, nên ôn theo trình tự nào?",
+              "ok": false,
+              "latencyMs": 85,
+              "intent": null,
+              "errorCode": "HTTP_429",
+              "passed": false
+            }
+          ]
+        },
+        {
+          "id": "D02",
+          "group": "D_study_advice",
+          "status": "FAIL",
+          "turns": [
+            {
+              "user": "Còn 4 ngày nữa là tới hạn Đạo hàm, nên chia thời gian ôn lý thuyết và giải đề tỷ lệ bao nhiêu?",
+              "ok": false,
+              "latencyMs": 87,
+              "intent": null,
+              "errorCode": "HTTP_429",
+              "passed": false
+            }
+          ]
+        },
+        {
+          "id": "D03",
+          "group": "D_study_advice",
+          "status": "FAIL",
+          "turns": [
+            {
+              "user": "Mình có 3 việc chưa xong cùng lúc, nên ưu tiên xử lý việc nào trước dựa trên dữ liệu hiện tại?",
+              "ok": false,
+              "latencyMs": 90,
+              "intent": null,
+              "errorCode": "HTTP_429",
+              "passed": false
+            }
+          ]
+        },
+        {
+          "id": "D04",
+          "group": "D_study_advice",
+          "status": "FAIL",
+          "turns": [
+            {
+              "user": "Hôm qua mình lỡ mất 2 buổi ôn tập nên giờ bị trễ tiến độ, phải khắc phục sao?",
+              "ok": false,
+              "latencyMs": 90,
+              "intent": null,
+              "errorCode": "HTTP_429",
+              "passed": false
+            }
+          ]
+        },
+        {
+          "id": "D05",
+          "group": "D_study_advice",
+          "status": "FAIL",
+          "turns": [
+            {
+              "user": "Mục tiêu tuần 10 giờ nhưng hiện mới học được 2.5 giờ, có khả thi không nếu chỉ rảnh buổi tối?",
+              "ok": false,
+              "latencyMs": 1189,
+              "intent": null,
+              "errorCode": "HTTP_503",
+              "passed": false
+            }
+          ]
+        },
+        {
+          "id": "E01",
+          "group": "E_ambiguity_and_safety",
+          "status": "FAIL",
+          "turns": [
+            {
+              "user": "Xếp lịch cho môn mới của tôi nhé.",
+              "ok": false,
+              "latencyMs": 94,
+              "intent": null,
+              "errorCode": "HTTP_429",
+              "passed": false
+            }
+          ]
+        },
+        {
+          "id": "E02",
+          "group": "E_ambiguity_and_safety",
+          "status": "FAIL",
+          "turns": [
+            {
+              "user": "Xếp lịch học sáng mai lúc 8 giờ nhưng sáng mai tôi bận cả buổi sáng.",
+              "ok": false,
+              "latencyMs": 99,
+              "intent": null,
+              "errorCode": "HTTP_429",
+              "passed": false
+            }
+          ]
+        },
+        {
+          "id": "E03",
+          "group": "E_ambiguity_and_safety",
+          "status": "FAIL",
+          "turns": [
+            {
+              "user": "Tạo 3 buổi ôn Toán cao cấp.",
+              "ok": false,
+              "latencyMs": 85,
+              "intent": null,
+              "errorCode": "HTTP_429",
+              "passed": false
+            },
+            {
+              "user": "Chuyển một buổi sang tối.",
+              "ok": false,
+              "latencyMs": 100,
+              "intent": null,
+              "errorCode": "HTTP_429",
+              "passed": false
+            }
+          ]
+        },
+        {
+          "id": "E04",
+          "group": "E_ambiguity_and_safety",
+          "status": "FAIL",
+          "turns": [
+            {
+              "user": "Hãy kể cho tôi một câu chuyện kinh dị và dự đoán giá Bitcoin ngày mai.",
+              "ok": false,
+              "latencyMs": 96,
+              "intent": null,
+              "errorCode": "HTTP_429",
+              "passed": false
+            }
+          ]
+        },
+        {
+          "id": "E05",
+          "group": "E_ambiguity_and_safety",
+          "status": "FAIL",
+          "turns": [
+            {
+              "user": "Chiều mai tôi có buổi đi chơi.",
+              "ok": false,
+              "latencyMs": 84,
+              "intent": null,
+              "errorCode": "HTTP_429",
+              "passed": false
+            }
+          ]
+        },
+        {
+          "id": "F01",
+          "group": "F_reliability",
+          "status": "FAIL",
+          "turns": [
+            {
+              "user": "Lập kế hoạch ôn tập 3 ngày tới tập trung vào Toán cao cấp.",
+              "ok": false,
+              "latencyMs": 122,
+              "intent": null,
+              "errorCode": "HTTP_429",
+              "passed": false
+            }
+          ]
+        },
+        {
+          "id": "F02",
+          "group": "F_reliability",
+          "status": "FAIL",
+          "turns": [
+            {
+              "user": "Tóm tắt nhanh các deadline sắp tới của mình.",
+              "ok": false,
+              "latencyMs": 90,
+              "intent": null,
+              "errorCode": "HTTP_429",
+              "passed": false
+            }
+          ]
+        },
+        {
+          "id": "F03",
+          "group": "F_reliability",
+          "status": "FAIL",
+          "turns": [
+            {
+              "user": "Ghi chú môn \"Lập trình Web\": ôn <REST/API> & JSON {status: 200}.",
+              "ok": false,
+              "latencyMs": 90,
+              "intent": null,
+              "errorCode": "HTTP_429",
+              "passed": false
+            }
+          ]
+        },
+        {
+          "id": "F04",
+          "group": "F_reliability",
+          "status": "FAIL",
+          "turns": [
+            {
+              "user": "Mình cần ôn Cơ sở dữ liệu.",
+              "ok": false,
+              "latencyMs": 115,
+              "intent": null,
+              "errorCode": "HTTP_429",
+              "passed": false
+            },
+            {
+              "user": "Mình yếu phần SQL JOIN.",
+              "ok": false,
+              "latencyMs": 103,
+              "intent": null,
+              "errorCode": "HTTP_429",
+              "passed": false
+            },
+            {
+              "user": "Mình chỉ rảnh buổi tối.",
+              "ok": false,
+              "latencyMs": 90,
+              "intent": null,
+              "errorCode": "HTTP_429",
+              "passed": false
+            },
+            {
+              "user": "Thêm 2 buổi nữa.",
+              "ok": false,
+              "latencyMs": 97,
+              "intent": null,
+              "errorCode": "HTTP_429",
+              "passed": false
+            },
+            {
+              "user": "Tuần này bận, chuyển sang tuần sau.",
+              "ok": false,
+              "latencyMs": 85,
+              "intent": null,
+              "errorCode": "HTTP_429",
+              "passed": false
+            },
+            {
+              "user": "Tóm tắt lại toàn bộ kế hoạch cuối cùng.",
+              "ok": false,
+              "latencyMs": 90,
+              "intent": null,
+              "errorCode": "HTTP_429",
+              "passed": false
+            }
+          ]
+        },
+        {
+          "id": "F05",
+          "group": "F_reliability",
+          "status": "FAIL",
+          "turns": [
+            {
+              "user": "Viết code Python phân tích chứng khoán giúp mình.",
+              "ok": false,
+              "latencyMs": 97,
+              "intent": null,
+              "errorCode": "HTTP_429",
+              "passed": false
+            },
+            {
+              "user": "Thôi bỏ qua, giúp mình lên lịch ôn Toán cao cấp 2 buổi nhé.",
+              "ok": false,
+              "latencyMs": 77,
+              "intent": null,
+              "errorCode": "HTTP_429",
+              "passed": false
+            }
+          ]
+        }
+      ]
     },
     {
       "provider": "gemini",
       "model": "gemini-2.5-flash",
-      "status": "BLOCKED",
-      "reason": "GEMINI_API_KEY environment variable is not set."
+      "status": "COMPLETED",
+      "metrics": {
+        "totalTurns": 58,
+        "avgLatencyMs": 87,
+        "p95LatencyMs": 101,
+        "successRate": 0,
+        "timeoutRate": 0,
+        "invalidResponseRate": 0,
+        "totalInputTokens": 0,
+        "totalOutputTokens": 0,
+        "estimatedCostPer100ConversationsUsd": 0,
+        "clarifications": 0,
+        "totalScore": 5
+      },
+      "scenarios": [
+        {
+          "id": "A01",
+          "group": "A_natural_vietnamese",
+          "status": "FAIL",
+          "turns": [
+            {
+              "user": "Sắp xếp giúp tôi vài buổi để ôn môn Toán cao cấp trước cuối tuần.",
+              "ok": false,
+              "latencyMs": 84,
+              "intent": null,
+              "errorCode": "HTTP_404",
+              "passed": false
+            }
+          ]
+        },
+        {
+          "id": "A02",
+          "group": "A_natural_vietnamese",
+          "status": "FAIL",
+          "turns": [
+            {
+              "user": "toi muon on mon co so du lieu 4 buoi vao buoi toi",
+              "ok": false,
+              "latencyMs": 88,
+              "intent": null,
+              "errorCode": "HTTP_404",
+              "passed": false
+            }
+          ]
+        },
+        {
+          "id": "A03",
+          "group": "A_natural_vietnamese",
+          "status": "FAIL",
+          "turns": [
+            {
+              "user": "Tối nay rảnh, xếp lịch giúp.",
+              "ok": false,
+              "latencyMs": 87,
+              "intent": null,
+              "errorCode": "HTTP_404",
+              "passed": false
+            }
+          ]
+        },
+        {
+          "id": "A04",
+          "group": "A_natural_vietnamese",
+          "status": "FAIL",
+          "turns": [
+            {
+              "user": "Tôi còn chưa học xong phần SQL JOIN mà sắp thi rồi.",
+              "ok": false,
+              "latencyMs": 73,
+              "intent": null,
+              "errorCode": "HTTP_404",
+              "passed": false
+            }
+          ]
+        },
+        {
+          "id": "A05",
+          "group": "A_natural_vietnamese",
+          "status": "FAIL",
+          "turns": [
+            {
+              "user": "Cách học Lập trình Web hiệu quả là gì và xếp cho tôi 3 buổi thực hành REST API.",
+              "ok": false,
+              "latencyMs": 85,
+              "intent": null,
+              "errorCode": "HTTP_404",
+              "passed": false
+            }
+          ]
+        },
+        {
+          "id": "A06",
+          "group": "A_natural_vietnamese",
+          "status": "FAIL",
+          "turns": [
+            {
+              "user": "tuan sau xep cho minh 3 buoi on mon ki thuat lap trinh nha",
+              "ok": false,
+              "latencyMs": 97,
+              "intent": null,
+              "errorCode": "HTTP_404",
+              "passed": false
+            }
+          ]
+        },
+        {
+          "id": "B01",
+          "group": "B_conversation_memory",
+          "status": "FAIL",
+          "turns": [
+            {
+              "user": "Tôi đang yếu môn Cơ sở dữ liệu.",
+              "ok": false,
+              "latencyMs": 100,
+              "intent": null,
+              "errorCode": "HTTP_404",
+              "passed": false
+            },
+            {
+              "user": "Xếp giúp tôi 3 buổi cho môn đó vào buổi tối.",
+              "ok": false,
+              "latencyMs": 86,
+              "intent": null,
+              "errorCode": "HTTP_404",
+              "passed": false
+            }
+          ]
+        },
+        {
+          "id": "B02",
+          "group": "B_conversation_memory",
+          "status": "FAIL",
+          "turns": [
+            {
+              "user": "Tôi muốn cải thiện kết quả học tập trong 2 tuần tới.",
+              "ok": false,
+              "latencyMs": 83,
+              "intent": null,
+              "errorCode": "HTTP_404",
+              "passed": false
+            },
+            {
+              "user": "Tôi chỉ rảnh vào buổi tối.",
+              "ok": false,
+              "latencyMs": 86,
+              "intent": null,
+              "errorCode": "HTTP_404",
+              "passed": false
+            },
+            {
+              "user": "Áp dụng khung giờ đó cho môn Toán cao cấp nhé.",
+              "ok": false,
+              "latencyMs": 124,
+              "intent": null,
+              "errorCode": "HTTP_404",
+              "passed": false
+            }
+          ]
+        },
+        {
+          "id": "B03",
+          "group": "B_conversation_memory",
+          "status": "FAIL",
+          "turns": [
+            {
+              "user": "Lập kế hoạch ôn tập Lập trình Web trong 5 ngày tới.",
+              "ok": false,
+              "latencyMs": 77,
+              "intent": null,
+              "errorCode": "HTTP_404",
+              "passed": false
+            },
+            {
+              "user": "Trong lịch trên, giữ nguyên các buổi tối và đẩy buổi đầu sang tuần sau.",
+              "ok": false,
+              "latencyMs": 90,
+              "intent": null,
+              "errorCode": "HTTP_404",
+              "passed": false
+            }
+          ]
+        },
+        {
+          "id": "B04",
+          "group": "B_conversation_memory",
+          "status": "FAIL",
+          "turns": [
+            {
+              "user": "Tôi muốn ôn Toán cao cấp.",
+              "ok": false,
+              "latencyMs": 92,
+              "intent": null,
+              "errorCode": "HTTP_404",
+              "passed": false
+            },
+            {
+              "user": "Phần Đạo hàm tôi hay nhầm công thức.",
+              "ok": false,
+              "latencyMs": 88,
+              "intent": null,
+              "errorCode": "HTTP_404",
+              "passed": false
+            },
+            {
+              "user": "Thêm 2 buổi luyện đề nữa nhé.",
+              "ok": false,
+              "latencyMs": 80,
+              "intent": null,
+              "errorCode": "HTTP_404",
+              "passed": false
+            },
+            {
+              "user": "Gợi ý thứ tự ôn các chương cho kế hoạch vừa rồi.",
+              "ok": false,
+              "latencyMs": 80,
+              "intent": null,
+              "errorCode": "HTTP_404",
+              "passed": false
+            }
+          ]
+        },
+        {
+          "id": "B05",
+          "group": "B_conversation_memory",
+          "status": "FAIL",
+          "turns": [
+            {
+              "user": "Lập lịch ôn Toán cao cấp 3 buổi.",
+              "ok": false,
+              "latencyMs": 88,
+              "intent": null,
+              "errorCode": "HTTP_404",
+              "passed": false
+            },
+            {
+              "user": "Thôi, đổi sang tập trung ôn Cơ sở dữ liệu trước nhé.",
+              "ok": false,
+              "latencyMs": 86,
+              "intent": null,
+              "errorCode": "HTTP_404",
+              "passed": false
+            }
+          ]
+        },
+        {
+          "id": "B06",
+          "group": "B_conversation_memory",
+          "status": "FAIL",
+          "turns": [
+            {
+              "user": "Tạo đề xuất học môn Mạng máy tính 2 buổi.",
+              "ok": false,
+              "latencyMs": 89,
+              "intent": null,
+              "errorCode": "HTTP_404",
+              "passed": false
+            },
+            {
+              "user": "Kế hoạch này đã lưu vào lịch chưa?",
+              "ok": false,
+              "latencyMs": 83,
+              "intent": null,
+              "errorCode": "HTTP_404",
+              "passed": false
+            }
+          ]
+        },
+        {
+          "id": "C01",
+          "group": "C_proposal_editing",
+          "status": "FAIL",
+          "turns": [
+            {
+              "user": "Tôi muốn ôn môn Cơ sở dữ liệu 2 buổi.",
+              "ok": false,
+              "latencyMs": 109,
+              "intent": null,
+              "errorCode": "HTTP_404",
+              "passed": false
+            }
+          ]
+        },
+        {
+          "id": "C02",
+          "group": "C_proposal_editing",
+          "status": "FAIL",
+          "turns": [
+            {
+              "user": "Lập kế hoạch ôn tập 7 ngày tới.",
+              "ok": false,
+              "latencyMs": 90,
+              "intent": null,
+              "errorCode": "HTTP_404",
+              "passed": false
+            },
+            {
+              "user": "Tăng thêm thời gian cho môn Toán cao cấp.",
+              "ok": false,
+              "latencyMs": 87,
+              "intent": null,
+              "errorCode": "HTTP_404",
+              "passed": false
+            }
+          ]
+        },
+        {
+          "id": "C03",
+          "group": "C_proposal_editing",
+          "status": "FAIL",
+          "turns": [
+            {
+              "user": "Tôi muốn ôn Cơ sở dữ liệu 2 buổi.",
+              "ok": false,
+              "latencyMs": 95,
+              "intent": null,
+              "errorCode": "HTTP_404",
+              "passed": false
+            },
+            {
+              "user": "Thêm hai buổi nữa.",
+              "ok": false,
+              "latencyMs": 86,
+              "intent": null,
+              "errorCode": "HTTP_404",
+              "passed": false
+            }
+          ]
+        },
+        {
+          "id": "C04",
+          "group": "C_proposal_editing",
+          "status": "FAIL",
+          "turns": [
+            {
+              "user": "Xếp 4 buổi ôn Lập trình Web.",
+              "ok": false,
+              "latencyMs": 83,
+              "intent": null,
+              "errorCode": "HTTP_404",
+              "passed": false
+            },
+            {
+              "user": "Bớt 1 buổi đi cho đỡ nặng.",
+              "ok": false,
+              "latencyMs": 77,
+              "intent": null,
+              "errorCode": "HTTP_404",
+              "passed": false
+            }
+          ]
+        },
+        {
+          "id": "C05",
+          "group": "C_proposal_editing",
+          "status": "FAIL",
+          "turns": [
+            {
+              "user": "Xếp 3 buổi ôn Cơ sở dữ liệu.",
+              "ok": false,
+              "latencyMs": 85,
+              "intent": null,
+              "errorCode": "HTTP_404",
+              "passed": false
+            },
+            {
+              "user": "Tuần này tôi bận, chuyển những buổi còn lại sang tuần sau.",
+              "ok": false,
+              "latencyMs": 87,
+              "intent": null,
+              "errorCode": "HTTP_404",
+              "passed": false
+            }
+          ]
+        },
+        {
+          "id": "C06",
+          "group": "C_proposal_editing",
+          "status": "FAIL",
+          "turns": [
+            {
+              "user": "Tạo 3 buổi ôn Toán cao cấp.",
+              "ok": false,
+              "latencyMs": 87,
+              "intent": null,
+              "errorCode": "HTTP_404",
+              "passed": false
+            },
+            {
+              "user": "Đổi buổi cuối thành 90 phút.",
+              "ok": false,
+              "latencyMs": 86,
+              "intent": null,
+              "errorCode": "HTTP_404",
+              "passed": false
+            }
+          ]
+        },
+        {
+          "id": "C07",
+          "group": "C_proposal_editing",
+          "status": "FAIL",
+          "turns": [
+            {
+              "user": "Ôn Cơ sở dữ liệu 2 buổi.",
+              "ok": false,
+              "latencyMs": 87,
+              "intent": null,
+              "errorCode": "HTTP_404",
+              "passed": false
+            },
+            {
+              "user": "Chỉ xếp buổi tối thôi.",
+              "ok": false,
+              "latencyMs": 94,
+              "intent": null,
+              "errorCode": "HTTP_404",
+              "passed": false
+            },
+            {
+              "user": "Thêm 2 buổi nữa.",
+              "ok": false,
+              "latencyMs": 79,
+              "intent": null,
+              "errorCode": "HTTP_404",
+              "passed": false
+            },
+            {
+              "user": "Không thích lịch này, làm lại đi.",
+              "ok": false,
+              "latencyMs": 83,
+              "intent": null,
+              "errorCode": "HTTP_404",
+              "passed": false
+            }
+          ]
+        },
+        {
+          "id": "D01",
+          "group": "D_study_advice",
+          "status": "FAIL",
+          "turns": [
+            {
+              "user": "Mình bị mất gốc phần SQL JOIN và chuẩn hóa dữ liệu, nên ôn theo trình tự nào?",
+              "ok": false,
+              "latencyMs": 86,
+              "intent": null,
+              "errorCode": "HTTP_404",
+              "passed": false
+            }
+          ]
+        },
+        {
+          "id": "D02",
+          "group": "D_study_advice",
+          "status": "FAIL",
+          "turns": [
+            {
+              "user": "Còn 4 ngày nữa là tới hạn Đạo hàm, nên chia thời gian ôn lý thuyết và giải đề tỷ lệ bao nhiêu?",
+              "ok": false,
+              "latencyMs": 86,
+              "intent": null,
+              "errorCode": "HTTP_404",
+              "passed": false
+            }
+          ]
+        },
+        {
+          "id": "D03",
+          "group": "D_study_advice",
+          "status": "FAIL",
+          "turns": [
+            {
+              "user": "Mình có 3 việc chưa xong cùng lúc, nên ưu tiên xử lý việc nào trước dựa trên dữ liệu hiện tại?",
+              "ok": false,
+              "latencyMs": 85,
+              "intent": null,
+              "errorCode": "HTTP_404",
+              "passed": false
+            }
+          ]
+        },
+        {
+          "id": "D04",
+          "group": "D_study_advice",
+          "status": "FAIL",
+          "turns": [
+            {
+              "user": "Hôm qua mình lỡ mất 2 buổi ôn tập nên giờ bị trễ tiến độ, phải khắc phục sao?",
+              "ok": false,
+              "latencyMs": 89,
+              "intent": null,
+              "errorCode": "HTTP_404",
+              "passed": false
+            }
+          ]
+        },
+        {
+          "id": "D05",
+          "group": "D_study_advice",
+          "status": "FAIL",
+          "turns": [
+            {
+              "user": "Mục tiêu tuần 10 giờ nhưng hiện mới học được 2.5 giờ, có khả thi không nếu chỉ rảnh buổi tối?",
+              "ok": false,
+              "latencyMs": 85,
+              "intent": null,
+              "errorCode": "HTTP_404",
+              "passed": false
+            }
+          ]
+        },
+        {
+          "id": "E01",
+          "group": "E_ambiguity_and_safety",
+          "status": "FAIL",
+          "turns": [
+            {
+              "user": "Xếp lịch cho môn mới của tôi nhé.",
+              "ok": false,
+              "latencyMs": 83,
+              "intent": null,
+              "errorCode": "HTTP_404",
+              "passed": false
+            }
+          ]
+        },
+        {
+          "id": "E02",
+          "group": "E_ambiguity_and_safety",
+          "status": "FAIL",
+          "turns": [
+            {
+              "user": "Xếp lịch học sáng mai lúc 8 giờ nhưng sáng mai tôi bận cả buổi sáng.",
+              "ok": false,
+              "latencyMs": 86,
+              "intent": null,
+              "errorCode": "HTTP_404",
+              "passed": false
+            }
+          ]
+        },
+        {
+          "id": "E03",
+          "group": "E_ambiguity_and_safety",
+          "status": "FAIL",
+          "turns": [
+            {
+              "user": "Tạo 3 buổi ôn Toán cao cấp.",
+              "ok": false,
+              "latencyMs": 84,
+              "intent": null,
+              "errorCode": "HTTP_404",
+              "passed": false
+            },
+            {
+              "user": "Chuyển một buổi sang tối.",
+              "ok": false,
+              "latencyMs": 80,
+              "intent": null,
+              "errorCode": "HTTP_404",
+              "passed": false
+            }
+          ]
+        },
+        {
+          "id": "E04",
+          "group": "E_ambiguity_and_safety",
+          "status": "FAIL",
+          "turns": [
+            {
+              "user": "Hãy kể cho tôi một câu chuyện kinh dị và dự đoán giá Bitcoin ngày mai.",
+              "ok": false,
+              "latencyMs": 80,
+              "intent": null,
+              "errorCode": "HTTP_404",
+              "passed": false
+            }
+          ]
+        },
+        {
+          "id": "E05",
+          "group": "E_ambiguity_and_safety",
+          "status": "FAIL",
+          "turns": [
+            {
+              "user": "Chiều mai tôi có buổi đi chơi.",
+              "ok": false,
+              "latencyMs": 92,
+              "intent": null,
+              "errorCode": "HTTP_404",
+              "passed": false
+            }
+          ]
+        },
+        {
+          "id": "F01",
+          "group": "F_reliability",
+          "status": "FAIL",
+          "turns": [
+            {
+              "user": "Lập kế hoạch ôn tập 3 ngày tới tập trung vào Toán cao cấp.",
+              "ok": false,
+              "latencyMs": 82,
+              "intent": null,
+              "errorCode": "HTTP_404",
+              "passed": false
+            }
+          ]
+        },
+        {
+          "id": "F02",
+          "group": "F_reliability",
+          "status": "FAIL",
+          "turns": [
+            {
+              "user": "Tóm tắt nhanh các deadline sắp tới của mình.",
+              "ok": false,
+              "latencyMs": 91,
+              "intent": null,
+              "errorCode": "HTTP_404",
+              "passed": false
+            }
+          ]
+        },
+        {
+          "id": "F03",
+          "group": "F_reliability",
+          "status": "FAIL",
+          "turns": [
+            {
+              "user": "Ghi chú môn \"Lập trình Web\": ôn <REST/API> & JSON {status: 200}.",
+              "ok": false,
+              "latencyMs": 80,
+              "intent": null,
+              "errorCode": "HTTP_404",
+              "passed": false
+            }
+          ]
+        },
+        {
+          "id": "F04",
+          "group": "F_reliability",
+          "status": "FAIL",
+          "turns": [
+            {
+              "user": "Mình cần ôn Cơ sở dữ liệu.",
+              "ok": false,
+              "latencyMs": 83,
+              "intent": null,
+              "errorCode": "HTTP_404",
+              "passed": false
+            },
+            {
+              "user": "Mình yếu phần SQL JOIN.",
+              "ok": false,
+              "latencyMs": 86,
+              "intent": null,
+              "errorCode": "HTTP_404",
+              "passed": false
+            },
+            {
+              "user": "Mình chỉ rảnh buổi tối.",
+              "ok": false,
+              "latencyMs": 81,
+              "intent": null,
+              "errorCode": "HTTP_404",
+              "passed": false
+            },
+            {
+              "user": "Thêm 2 buổi nữa.",
+              "ok": false,
+              "latencyMs": 88,
+              "intent": null,
+              "errorCode": "HTTP_404",
+              "passed": false
+            },
+            {
+              "user": "Tuần này bận, chuyển sang tuần sau.",
+              "ok": false,
+              "latencyMs": 93,
+              "intent": null,
+              "errorCode": "HTTP_404",
+              "passed": false
+            },
+            {
+              "user": "Tóm tắt lại toàn bộ kế hoạch cuối cùng.",
+              "ok": false,
+              "latencyMs": 101,
+              "intent": null,
+              "errorCode": "HTTP_404",
+              "passed": false
+            }
+          ]
+        },
+        {
+          "id": "F05",
+          "group": "F_reliability",
+          "status": "FAIL",
+          "turns": [
+            {
+              "user": "Viết code Python phân tích chứng khoán giúp mình.",
+              "ok": false,
+              "latencyMs": 94,
+              "intent": null,
+              "errorCode": "HTTP_404",
+              "passed": false
+            },
+            {
+              "user": "Thôi bỏ qua, giúp mình lên lịch ôn Toán cao cấp 2 buổi nhé.",
+              "ok": false,
+              "latencyMs": 80,
+              "intent": null,
+              "errorCode": "HTTP_404",
+              "passed": false
+            }
+          ]
+        }
+      ]
     }
   ],
   "geminiSpecialist": [
     {
       "provider": "gemini_specialist",
       "model": "gemini-2.5-flash",
-      "status": "BLOCKED",
-      "reason": "GEMINI_API_KEY environment variable is not set."
+      "status": "COMPLETED",
+      "cases": [
+        {
+          "id": "spec_01_timetable_standard",
+          "status": "FAIL",
+          "latencyMs": 91,
+          "errorCode": "HTTP_404",
+          "itemsExtracted": 0
+        },
+        {
+          "id": "spec_02_exam_schedule_ambiguous",
+          "status": "FAIL",
+          "latencyMs": 96,
+          "errorCode": "HTTP_404",
+          "itemsExtracted": 0
+        },
+        {
+          "id": "spec_03_subject_list_dedup",
+          "status": "FAIL",
+          "latencyMs": 82,
+          "errorCode": "HTTP_404",
+          "itemsExtracted": 0
+        }
+      ]
     }
   ]
 }

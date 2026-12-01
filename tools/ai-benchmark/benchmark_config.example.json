@@ -1,8 +1,12 @@
 {
   "timeoutMs": 30000,
+  "maxRetries": 0,
+  "historyWindowTurns": 12,
   "chatMaxOutputTokens": 1200,
   "specialistMaxOutputTokens": 2048,
   "temperature": 0.2,
+  "pricingUpdatedAt": "2026-12-01",
+  "pricingNote": "Reference USD per 1M tokens as of 2026-12-01; verify against live billing console before production budgeting.",
   "openaiChatModels": [
     {
       "id": "gpt-4o-mini",
@@ -24,6 +28,7 @@
     },
     {
       "id": "gemini-2.5-flash",
+      "thinkingLevel": null,
       "inputPricePer1M": 0.15,
       "outputPricePer1M": 0.60
     }

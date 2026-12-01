@@ -1,3 +1,9 @@
+import {
+  classifyHttpStatus,
+  extractSafeErrorSnippet,
+  redactSecrets,
+} from "./http_diagnostics.mjs";
+
 const SPECIALIST_SCHEMA = {
   type: "OBJECT",
   properties: {
@@ -51,12 +57,15 @@ ${fixtureCase.syntheticPromptText}`,
     });
   }
 
-  const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${apiKey}`;
+  const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`;
 
   try {
-    const res = await fetch(url, {
+    const res = await fetch(endpoint, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: {
+        "Content-Type": "application/json",
+        "x-goog-api-key": apiKey,
+      },
       body: JSON.stringify({
         contents: [{ role: "user", parts }],
         generationConfig: {
@@ -70,32 +79,75 @@ ${fixtureCase.syntheticPromptText}`,
     });
 
     const latencyMs = Date.now() - startedAt;
-    const raw = await res.json().catch(() => ({}));
+    const raw = await res.json().catch(() => null);
     if (!res.ok) {
       return {
         ok: false,
+        endpoint,
         status: res.status,
+        errorCategory: classifyHttpStatus(res.status),
         errorCode: `HTTP_${res.status}`,
+        error: extractSafeErrorSnippet(raw, res.status),
         latencyMs,
+        inputTokens: null,
+        outputTokens: null,
         parsed: null,
       };
     }
 
+    const usage = raw?.usageMetadata || {};
+    const inputTokens =
+      typeof usage.promptTokenCount === "number"
+        ? usage.promptTokenCount
+        : null;
+    const outputTokens =
+      typeof usage.candidatesTokenCount === "number"
+        ? usage.candidatesTokenCount
+        : null;
+
     const text = raw?.candidates?.[0]?.content?.parts?.[0]?.text || "";
-    const parsed = JSON.parse(text);
+    let parsed = null;
+    try {
+      parsed = JSON.parse(text);
+    } catch {
+      return {
+        ok: false,
+        endpoint,
+        status: res.status,
+        errorCategory: "INVALID_RESPONSE",
+        errorCode: "INVALID_RESPONSE",
+        error: "Malformed JSON output",
+        latencyMs,
+        inputTokens,
+        outputTokens,
+        parsed: null,
+      };
+    }
+
     return {
       ok: true,
+      endpoint,
       status: res.status,
+      errorCategory: "NONE",
       errorCode: null,
+      error: null,
       latencyMs,
+      inputTokens,
+      outputTokens,
       parsed,
     };
   } catch (err) {
+    const isTimeout = err?.name === "AbortError";
     return {
       ok: false,
-      status: err?.name === "AbortError" ? 504 : 0,
-      errorCode: err?.name === "AbortError" ? "TIMEOUT" : "ERROR",
+      endpoint,
+      status: isTimeout ? 504 : 0,
+      errorCategory: isTimeout ? "TIMEOUT" : "NETWORK_ERROR",
+      errorCode: isTimeout ? "TIMEOUT" : "NETWORK_ERROR",
+      error: redactSecrets(err?.message || err),
       latencyMs: Date.now() - startedAt,
+      inputTokens: null,
+      outputTokens: null,
       parsed: null,
     };
   } finally {
