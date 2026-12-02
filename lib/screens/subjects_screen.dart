@@ -521,12 +521,16 @@ class SubjectsScreen extends StatelessWidget {
                       Expanded(
                         child: OutlinedButton.icon(
                           key: const ValueKey('import_image_subjects_button'),
-                          onPressed: () => _openImageSubjectImportDialog(context),
+                          onPressed: () =>
+                              _openImageSubjectImportDialog(context),
                           style: OutlinedButton.styleFrom(
                             padding: const EdgeInsets.symmetric(vertical: 6),
                             visualDensity: VisualDensity.compact,
                           ),
-                          icon: const Icon(Icons.document_scanner_rounded, size: 16),
+                          icon: const Icon(
+                            Icons.document_scanner_rounded,
+                            size: 16,
+                          ),
                           label: const Text('Nhập từ ảnh'),
                         ),
                       ),
@@ -653,10 +657,15 @@ class SubjectsScreen extends StatelessWidget {
                       label: const Text('Tạo môn học đầu tiên'),
                     ),
                     OutlinedButton.icon(
-                      key: const ValueKey('empty_import_subjects_from_image_button'),
+                      key: const ValueKey(
+                        'empty_import_subjects_from_image_button',
+                      ),
                       onPressed: () => _openImageSubjectImportDialog(context),
-                      icon: const Icon(Icons.document_scanner_rounded, size: 18),
-                      label: const Text('Nhập từ ảnh (Gemini AI)'),
+                      icon: const Icon(
+                        Icons.document_scanner_rounded,
+                        size: 18,
+                      ),
+                      label: const Text('Nhập từ ảnh (Gemma AI)'),
                     ),
                   ],
                 ),

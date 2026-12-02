@@ -55,11 +55,6 @@ class _AiExamPlanDialogState extends State<AiExamPlanDialog> {
   // Bước hiện tại: 1 = Thiết lập, 2 = Xem trước & Tinh chỉnh
   int _currentStep = 1;
 
-  // Trạng thái AI Quota
-  int? _remainingDailyQuota;
-  int _totalDailyLimit = 2;
-  bool _isLoadingQuota = false;
-
   // Danh sách các buổi thi sắp tới
   List<ClassScheduleOccurrence> _upcomingExams = [];
 
@@ -85,7 +80,6 @@ class _AiExamPlanDialogState extends State<AiExamPlanDialog> {
     _planService = widget.planService ?? const ExamStudyPlanService();
 
     _loadUpcomingExams();
-    _fetchQuota();
   }
 
   void _loadUpcomingExams() {
@@ -110,23 +104,6 @@ class _AiExamPlanDialogState extends State<AiExamPlanDialog> {
           requestedSessions: 3,
         );
       }
-    }
-  }
-
-  Future<void> _fetchQuota() async {
-    setState(() => _isLoadingQuota = true);
-    try {
-      final info = await _aiService.getQuotaInfo();
-      if (mounted) {
-        setState(() {
-          _remainingDailyQuota =
-              (info['remaining_daily'] as num?)?.toInt() ?? 2;
-          _totalDailyLimit = (info['total_daily_limit'] as num?)?.toInt() ?? 2;
-          _isLoadingQuota = false;
-        });
-      }
-    } catch (_) {
-      if (mounted) setState(() => _isLoadingQuota = false);
     }
   }
 
@@ -238,9 +215,6 @@ class _AiExamPlanDialogState extends State<AiExamPlanDialog> {
               .where((n) => n.isNotEmpty)
               .join('\n'),
         );
-
-        // Cập nhật lại quota sau khi gọi
-        _fetchQuota();
       } catch (e) {
         result = AiStudyPlanResult.error(
           'Không thể kết nối đến máy chủ AI: $e',
@@ -744,36 +718,6 @@ class _AiExamPlanDialogState extends State<AiExamPlanDialog> {
               ],
             ),
           ),
-          // Quota Chip
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-            decoration: BoxDecoration(
-              color: context.primaryContainerColor,
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: context.borderColor),
-            ),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                const Icon(
-                  Icons.bolt_rounded,
-                  size: 14,
-                  color: AppColors.primary,
-                ),
-                const SizedBox(width: 4),
-                Text(
-                  _isLoadingQuota
-                      ? '...'
-                      : 'Còn ${_remainingDailyQuota ?? 2}/$_totalDailyLimit lượt',
-                  style: const TextStyle(
-                    fontSize: 11,
-                    fontWeight: FontWeight.bold,
-                    color: AppColors.primary,
-                  ),
-                ),
-              ],
-            ),
-          ),
           IconButton(
             icon: Icon(Icons.close_rounded, color: context.textSecondaryColor),
             visualDensity: VisualDensity.compact,
@@ -808,7 +752,7 @@ class _AiExamPlanDialogState extends State<AiExamPlanDialog> {
               ),
               const SizedBox(height: 6),
               Text(
-                'Vui lòng nhập lịch thi từ ảnh (Gemini AI) hoặc thêm lịch thi trước khi lập kế hoạch ôn tập.',
+                'Vui lòng nhập lịch thi từ ảnh (Gemma AI) hoặc thêm lịch thi trước khi lập kế hoạch ôn tập.',
                 textAlign: TextAlign.center,
                 style: TextStyle(
                   fontSize: 13,

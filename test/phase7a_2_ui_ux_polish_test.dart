@@ -233,8 +233,7 @@ void main() {
 
           // Nếu hôm nay không phải Thứ 2, ngày cũ sẽ được thu gọn mặc định với nhãn (Đã qua) & Xem lại
           if (now.weekday > DateTime.monday) {
-            final beforeExpandCount =
-                find.text('Xem lại').evaluate().length;
+            final beforeExpandCount = find.text('Xem lại').evaluate().length;
             expect(find.textContaining('Đã qua'), findsWidgets);
             expect(beforeExpandCount, greaterThan(0));
             // Bấm mở rộng một ngày đã qua

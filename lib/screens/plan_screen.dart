@@ -209,7 +209,8 @@ class _PlanScreenState extends State<PlanScreen> {
         builder: (ctx) => SmartTimetableSetupDialog(
           candidateTasks: widget.tasks,
           initialMaxDailyMinutes:
-              availability?.maxDailyStudyMinutes ?? widget.dailyStudyLimitMinutes,
+              availability?.maxDailyStudyMinutes ??
+              widget.dailyStudyLimitMinutes,
         ),
       );
       if (setupResult == null || !mounted) return;
@@ -261,7 +262,10 @@ class _PlanScreenState extends State<PlanScreen> {
           aiAdvice: qwenAdvice,
           onConfirm: (sessions, replaceOld) async {
             if (widget.onConfirmSmartTimetable != null) {
-              return await widget.onConfirmSmartTimetable!(sessions, replaceOld);
+              return await widget.onConfirmSmartTimetable!(
+                sessions,
+                replaceOld,
+              );
             }
             return const SmartTimetableConfirmResult(
               succeeded: false,
@@ -288,9 +292,7 @@ class _PlanScreenState extends State<PlanScreen> {
   Future<void> _openMakeupFlow(ScheduledStudySession missedSession) async {
     final linkedTask = missedSession.taskId == null
         ? null
-        : widget.tasks
-              .where((t) => t.id == missedSession.taskId)
-              .firstOrNull;
+        : widget.tasks.where((t) => t.id == missedSession.taskId).firstOrNull;
     final subjectName =
         (widget.subjects ?? const [])
             .where((s) => s.id == missedSession.subjectId)
@@ -2073,7 +2075,7 @@ class _PlanScreenState extends State<PlanScreen> {
               SizedBox(width: 10),
               Expanded(
                 child: Text(
-                  'Nhập TKB từ ảnh (Gemini AI)',
+                  'Nhập TKB từ ảnh (Gemma AI)',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                 ),
@@ -2093,7 +2095,7 @@ class _PlanScreenState extends State<PlanScreen> {
               SizedBox(width: 10),
               Expanded(
                 child: Text(
-                  'Nhập lịch thi từ ảnh (Gemini AI)',
+                  'Nhập lịch thi từ ảnh (Gemma AI)',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                 ),

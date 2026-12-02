@@ -14,11 +14,12 @@ class GoogleMlKitTextRecognizer implements ImageTextRecognizer {
   String get engineName => 'Google ML Kit On-Device Text Recognition (Latin)';
 
   @override
-  bool get isAvailable => !kIsWeb;
+  bool get isAvailable =>
+      !kIsWeb && (io.Platform.isAndroid || io.Platform.isIOS);
 
   @override
   Future<OcrRecognitionResult> recognizeText(TimetableImage image) async {
-    if (kIsWeb) {
+    if (!isAvailable) {
       return const OcrRecognitionResult.unsupported(
         message:
             'Google ML Kit On-Device OCR chỉ khả dụng trên thiết bị di động (Android / iOS).',

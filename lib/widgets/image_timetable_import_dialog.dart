@@ -10,8 +10,9 @@ import '../services/class_period_time_mapper.dart';
 import '../services/image_timetable_importer.dart';
 import '../theme/app_colors.dart';
 
-/// Hộp thoại Nhập thời khóa biểu từ ảnh bằng Gemini Vision & Supabase Edge Functions (Phase 6D)
-/// Hỗ trợ chọn ảnh JPG, JPEG, PNG, chụp từ Camera, gửi tới Gemini Vision phân tích
+/// Hộp thoại Nhập thời khóa biểu từ ảnh bằng ML Kit OCR nội bộ + Gemma 4 31B (OpenRouter)
+/// Hỗ trợ chọn ảnh JPG, JPEG, PNG, chụp từ Camera, ưu tiên bóc tách trên thiết bị,
+/// và gọi Gemma qua Supabase Edge Function khi cần.
 /// cấu trúc bảng đa tuần và trả về JSON có cấu trúc.
 /// Người dùng được xem trước, chỉnh sửa thông tin, chọn lưu thành Lịch theo ngày (Occurrence)
 /// hoặc Thời khóa biểu cố định trước khi xác nhận lưu.
@@ -60,15 +61,8 @@ class _ImageTimetableImportDialogState
   AiTimetableResult? _aiResult;
 
   AiTimetableResult? get aiResult => _aiResult;
-
-  // Hạn mức AI hàng ngày của thiết bị (Phase 7B.0)
-  int? _remainingDailyQuota;
-  int _totalDailyLimit = 2;
-  String? _quotaResetAt;
-
-  int? get remainingDailyQuota => _remainingDailyQuota;
-  int get totalDailyLimit => _totalDailyLimit;
-  String? get quotaResetAt => _quotaResetAt;
+  String? _lastOcrRawText;
+  String? get lastOcrRawText => _lastOcrRawText;
 
   // Danh sách các dòng lịch học đã bóc tách / nhập thủ công từ ảnh
   final List<ImportedScheduleItem> _items = [];
@@ -88,25 +82,6 @@ class _ImageTimetableImportDialogState
     super.initState();
     _coordinator = widget.coordinator ?? ImageTimetableCoordinator();
     _aiService = widget.aiService ?? SupabaseTimetableAiService();
-    _loadQuotaInfo();
-  }
-
-  Future<void> _loadQuotaInfo() async {
-    try {
-      final quota = await _aiService.getQuotaInfo();
-      if (!mounted) return;
-      setState(() {
-        _remainingDailyQuota =
-            (quota['remaining_daily'] ?? quota['remainingDaily'] as num?)
-                ?.toInt() ??
-            2;
-        _totalDailyLimit =
-            (quota['total_daily_limit'] ?? quota['totalDailyLimit'] as num?)
-                ?.toInt() ??
-            2;
-        _quotaResetAt = (quota['reset_at'] ?? quota['resetAt'])?.toString();
-      });
-    } catch (_) {}
   }
 
   // --- THAO TÁC CHỌN VÀ ĐỔI ẢNH (CAMERA & GALLERY) ---
@@ -223,11 +198,59 @@ class _ImageTimetableImportDialogState
     // Chống double-tap hoặc gửi yêu cầu trùng lặp khi đang xử lý
     if (_isProcessing) return;
 
+    List<ImportedScheduleItem> localParsed = const [];
+
+    // Bước 1: Ưu tiên ML Kit OCR + Parser nội bộ trước (offline-first)
+    if (_coordinator.textRecognizer.isAvailable) {
+      setState(() {
+        _isProcessing = true;
+        _ocrStatus = OcrEngineStatus.processing;
+        _statusMessage =
+            'Đang đọc chữ bằng ML Kit OCR và bóc tách trên thiết bị...';
+      });
+
+      try {
+        final ocrResult = await _coordinator.textRecognizer.recognizeText(
+          image,
+        );
+        if (!mounted) return;
+        if (ocrResult.isSuccess && ocrResult.rawText.trim().isNotEmpty) {
+          _lastOcrRawText = ocrResult.rawText;
+          localParsed = _coordinator.textParser.parseTextToSchedules(
+            rawText: ocrResult.rawText,
+            textBlocks: ocrResult.textBlocks,
+            structuredBlocks: ocrResult.structuredBlocks,
+            existingSubjects: widget.subjects,
+            existingSchedules: widget.existingSchedules,
+          );
+          if (localParsed.isNotEmpty) {
+            final incompleteCount = localParsed.where((e) => e.hasError).length;
+            final partialHint = incompleteCount > 0
+                ? ' ($incompleteCount buổi thiếu thông tin — bạn có thể sửa tay hoặc bấm "Thử lại với AI")'
+                : '';
+            setState(() {
+              _isProcessing = false;
+              _ocrStatus = OcrEngineStatus.success;
+              _statusMessage =
+                  'ML Kit OCR + Parser nội bộ đã nhận diện ${localParsed.length} buổi học$partialHint.';
+              _items.clear();
+              _items.addAll(localParsed);
+            });
+            return;
+          }
+        }
+      } catch (_) {
+        // Tiếp tục chuyển sang Gemma AI nếu ML Kit lỗi
+      }
+    }
+
+    // Bước 2: Gọi Gemma 4 31B (OpenRouter) qua Supabase Edge Function khi parser nội bộ chưa xử lý đủ hoặc độ tin cậy thấp
     setState(() {
       _isProcessing = true;
       _ocrStatus = OcrEngineStatus.processing;
-      _statusMessage =
-          'Đang phân tích cấu trúc thời khóa biểu bằng Gemini Vision...';
+      _statusMessage = localParsed.isNotEmpty
+          ? 'Đang đối chiếu và hoàn thiện lịch học bằng Gemma 4 31B AI...'
+          : 'Đang phân tích cấu trúc thời khóa biểu bằng Gemma 4 31B AI...';
     });
 
     try {
@@ -239,49 +262,53 @@ class _ImageTimetableImportDialogState
       if (!mounted) return;
 
       _aiResult = aiResult;
-      if (aiResult.remainingDaily != null) {
-        _remainingDailyQuota = aiResult.remainingDaily;
-      }
-      if (aiResult.totalDailyLimit != null) {
-        _totalDailyLimit = aiResult.totalDailyLimit!;
-      }
-      if (aiResult.resetAt != null) {
-        _quotaResetAt = aiResult.resetAt;
-      }
 
-      // Nếu Gemini AI báo lỗi (HTTP error, API key lỗi, quota limit, ...)
-      // dừng ngay và thông báo lỗi rõ ràng cho người dùng, KHÔNG tự ý chuyển sang ML Kit
+      // Nếu Gemma AI không khả dụng -> giữ nguyên ảnh & kết quả OCR nội bộ
       if (!aiResult.success) {
-        String msg =
-            aiResult.errorMessage ??
-            'Không thể phân tích ảnh thời khóa biểu bằng Gemini Vision.';
+        if (aiResult.errorCode == 'IMAGE_TOO_LARGE' ||
+            aiResult.errorCode == 'EMPTY_IMAGE' ||
+            aiResult.errorCode == 'INVALID_IMAGE') {
+          setState(() {
+            _isProcessing = false;
+            _ocrStatus = OcrEngineStatus.error;
+            _statusMessage =
+                aiResult.errorMessage ??
+                'Ảnh không hợp lệ hoặc vượt quá 8 MB. Vui lòng chọn ảnh khác.';
+          });
+          return;
+        }
 
-        if (aiResult.errorCode == 'DAILY_LIMIT_REACHED') {
-          msg =
-              'Bạn đã sử dụng hết hạn mức phân tích AI hôm nay (${_remainingDailyQuota ?? 0}/$_totalDailyLimit lượt). '
-              'Bạn vẫn có thể nhận diện miễn phí không giới hạn bằng ML Kit trên thiết bị hoặc thêm buổi học thủ công.';
-        } else if (aiResult.errorCode == 'RATE_LIMITED') {
-          msg =
-              'Bạn đã gửi yêu cầu quá nhanh. Vui lòng đợi 1 phút trước khi thử lại.';
-        } else if (aiResult.errorCode == 'REQUEST_IN_PROGRESS') {
-          msg =
-              'Yêu cầu phân tích AI trước đó đang được xử lý. Vui lòng đợi trong giây lát.';
-        } else if (aiResult.errorCode == 'GLOBAL_LIMIT_REACHED') {
-          msg =
-              'Hệ thống đã đạt giới hạn yêu cầu AI trong ngày. Vui lòng thử lại vào ngày mai hoặc sử dụng ML Kit trên thiết bị.';
-        } else if (aiResult.errorCode == 'IMAGE_TOO_LARGE') {
-          msg =
-              'Dung lượng ảnh vượt quá giới hạn tối đa 8 MB. Vui lòng chọn ảnh dung lượng nhỏ hơn.';
-        } else if (aiResult.errorCode == 'TOKEN_LIMIT_EXCEEDED') {
-          msg =
-              'Thời khóa biểu quá dài khiến phản hồi AI bị ngắt quãng (vượt 2048 output tokens). '
-              'Vui lòng chụp hoặc cắt ảnh với ít tuần/ít môn hơn để phân tích chính xác.';
+        final String aiNotice = _buildAiFallbackNotice(
+          errorCode: aiResult.errorCode,
+          rawMessage: aiResult.errorMessage,
+        );
+
+        if (localParsed.isNotEmpty) {
+          final incompleteCount = localParsed.where((e) => e.hasError).length;
+          final partialHint = incompleteCount > 0
+              ? ' ($incompleteCount buổi thiếu Thứ/Giờ — vui lòng bổ sung trước khi lưu)'
+              : '';
+          setState(() {
+            _isProcessing = false;
+            _ocrStatus = OcrEngineStatus.success;
+            _statusMessage =
+                '$aiNotice Đang hiển thị ${localParsed.length} buổi học từ ML Kit OCR nội bộ$partialHint.';
+            _items.clear();
+            _items.addAll(localParsed);
+          });
+          return;
+        }
+
+        if (_coordinator.textRecognizer.isAvailable) {
+          await _runMlKitFallback(image, aiFallbackNotice: aiNotice);
+          return;
         }
 
         setState(() {
           _isProcessing = false;
           _ocrStatus = OcrEngineStatus.error;
-          _statusMessage = msg;
+          _statusMessage =
+              '$aiNotice Bạn có thể thêm buổi học thủ công bên dưới.';
         });
         return;
       }
@@ -416,6 +443,18 @@ class _ImageTimetableImportDialogState
         );
       }
 
+      if (parsedItems.isEmpty && localParsed.isNotEmpty) {
+        setState(() {
+          _isProcessing = false;
+          _ocrStatus = OcrEngineStatus.success;
+          _statusMessage =
+              'Gemma AI không trả về thêm buổi học; giữ nguyên ${localParsed.length} buổi từ ML Kit OCR nội bộ.';
+          _items.clear();
+          _items.addAll(localParsed);
+        });
+        return;
+      }
+
       setState(() {
         _isProcessing = false;
         _ocrStatus = OcrEngineStatus.success;
@@ -423,31 +462,90 @@ class _ImageTimetableImportDialogState
           _saveAsOccurrence = true;
         }
         _statusMessage = parsedItems.isNotEmpty
-            ? 'Gemini Vision đã nhận diện thành công ${parsedItems.length} buổi học.'
-            : 'Gemini Vision đã quét ảnh nhưng không tìm thấy buổi học nào.';
+            ? (aiResult.usedFallback
+                  ? 'Model AI chính đang bận. ExamPilot đã chuyển sang model miễn phí dự phòng (${parsedItems.length} buổi học).'
+                  : 'Đã phân tích bằng AI (${parsedItems.length} buổi học).')
+            : 'Đã phân tích bằng AI nhưng không tìm thấy buổi học nào.';
         _items.clear();
         _items.addAll(parsedItems);
       });
     } catch (e) {
       if (!mounted) return;
-      // Khi Gemini Vision gặp ngoại lệ kết nối/hệ thống, dừng lại và thông báo lỗi rõ ràng.
-      // Tuyệt đối không tự động chuyển sang ML Kit mà không có sự chủ động từ người dùng.
+      final aiNotice = 'Gemma AI hiện không khả dụng (lỗi kết nối: $e).';
+      if (localParsed.isNotEmpty) {
+        setState(() {
+          _isProcessing = false;
+          _ocrStatus = OcrEngineStatus.success;
+          _statusMessage =
+              '$aiNotice Đang hiển thị ${localParsed.length} buổi học từ ML Kit OCR nội bộ.';
+          _items.clear();
+          _items.addAll(localParsed);
+        });
+        return;
+      }
+      if (_coordinator.textRecognizer.isAvailable) {
+        await _runMlKitFallback(image, aiFallbackNotice: aiNotice);
+        return;
+      }
       setState(() {
         _isProcessing = false;
         _ocrStatus = OcrEngineStatus.error;
-        _statusMessage = 'Lỗi kết nối Gemini Vision: $e';
+        _statusMessage =
+            '$aiNotice Bạn vẫn có thể thêm buổi học thủ công bên dưới.';
       });
     }
   }
 
-  /// Cho phép người dùng chủ động thử nhận diện bằng Google ML Kit On-Device
-  /// khi Gemini Vision không khả dụng hoặc bị lỗi mạng.
-  Future<void> _runMlKitFallback(TimetableImage image) async {
+  String _buildAiFallbackNotice({String? errorCode, String? rawMessage}) {
+    switch (errorCode) {
+      case 'PROVIDER_RATE_LIMITED':
+      case 'UPSTREAM_UNAVAILABLE':
+      case 'ALL_MODELS_FAILED':
+      case 'GEMINI_UNAVAILABLE':
+        return 'Các dịch vụ AI miễn phí hiện đang bận. Dữ liệu OCR vẫn được giữ lại để bạn chỉnh sửa thủ công.';
+      case 'OPENROUTER_PLATFORM_RATE_LIMITED':
+        return 'Hạn mức nền tảng OpenRouter (lượt/phút hoặc lượt/ngày cho model miễn phí) tạm thời bị giới hạn (HTTP 429).';
+      case 'RATE_LIMITED':
+      case 'GOOGLE_RATE_LIMIT_EXCEEDED':
+      case 'DAILY_LIMIT_REACHED':
+      case 'GLOBAL_LIMIT_REACHED':
+        return 'Các dịch vụ AI miễn phí hiện đang bận. Dữ liệu OCR vẫn được giữ lại để bạn chỉnh sửa thủ công.';
+      case 'PAID_MODEL_BLOCKED':
+        return 'Yêu cầu bị chặn vì chỉ cho phép sử dụng model miễn phí.';
+      case 'INVALID_MODEL_CONFIGURATION':
+        return 'Cấu hình model AI không hợp lệ hoặc không hỗ trợ ảnh.';
+      case 'PAYMENT_OR_CREDIT_ERROR':
+        return 'Tài khoản OpenRouter tạm thời chưa đủ điều kiện cho yêu cầu này (HTTP 402).';
+      case 'INVALID_MODEL':
+        return 'Model google/gemma-4-31b-it:free hiện không khả dụng (HTTP 404).';
+      case 'TIMEOUT':
+        return 'Kết nối tới Gemma AI (OpenRouter) bị quá thời gian (Timeout).';
+      case 'CONFIG_ERROR':
+      case 'AUTH_ERROR':
+        return 'OpenRouter API Key chưa được cấu hình hợp lệ trên Supabase.';
+      case 'TOKEN_LIMIT_EXCEEDED':
+        return 'Ảnh quá dài vượt giới hạn token của Gemma AI.';
+      case 'JSON_PARSE_ERROR':
+        return 'Phản hồi từ Gemma AI không đúng định dạng JSON.';
+      default:
+        return rawMessage?.isNotEmpty == true
+            ? 'Dịch vụ AI tạm thời không khả dụng ($rawMessage).'
+            : 'Dịch vụ Gemma AI tạm thời không khả dụng.';
+    }
+  }
+
+  /// Nhận diện bằng Google ML Kit On-Device + parser nội bộ
+  /// (được gọi tự động khi Gemma AI không khả dụng hoặc khi người dùng chủ động bấm thử lại).
+  Future<void> _runMlKitFallback(
+    TimetableImage image, {
+    String? aiFallbackNotice,
+  }) async {
     setState(() {
       _isProcessing = true;
       _ocrStatus = OcrEngineStatus.processing;
-      _statusMessage =
-          'Đang nhận diện chữ bằng Google ML Kit On-Device trên thiết bị...';
+      _statusMessage = aiFallbackNotice != null
+          ? '$aiFallbackNotice Đang tiếp tục nhận diện bằng ML Kit OCR trên thiết bị...'
+          : 'Đang nhận diện chữ bằng Google ML Kit On-Device trên thiết bị...';
     });
 
     try {
@@ -455,6 +553,7 @@ class _ImageTimetableImportDialogState
       if (!mounted) return;
 
       if (result.isSuccess && result.rawText.trim().isNotEmpty) {
+        _lastOcrRawText = result.rawText;
         final parsed = _coordinator.textParser.parseTextToSchedules(
           rawText: result.rawText,
           textBlocks: result.textBlocks,
@@ -468,23 +567,35 @@ class _ImageTimetableImportDialogState
         );
 
         if (parsed.isNotEmpty) {
+          final incompleteCount = parsed.where((e) => e.hasError).length;
+          final partialHint = incompleteCount > 0
+              ? ' ($incompleteCount buổi thiếu Thứ/Giờ — vui lòng bổ sung trước khi lưu)'
+              : '';
+          final prefix = aiFallbackNotice != null
+              ? '$aiFallbackNotice Đã tiếp tục bằng ML Kit OCR: '
+              : 'Nhận diện thành công bằng Google ML Kit On-Device: ';
           setState(() {
             _isProcessing = false;
             _ocrStatus = OcrEngineStatus.success;
-            _statusMessage =
-                'Nhận diện thành công bằng Google ML Kit On-Device: ${parsed.length} buổi học.';
+            _statusMessage = '$prefix${parsed.length} buổi học$partialHint.';
             _items.clear();
             _items.addAll(parsed);
           });
           return;
         }
 
+        final lineCount = result.rawText
+            .trim()
+            .split(RegExp(r'\r?\n'))
+            .where((l) => l.trim().isNotEmpty)
+            .length;
         setState(() {
           _isProcessing = false;
           _ocrStatus = OcrEngineStatus.error;
           _statusMessage =
-              'ML Kit đã đọc được văn bản trong ảnh nhưng chưa bóc tách được lịch học (Thứ/Giờ/Môn). '
-              'Vui lòng thử ảnh chụp rõ bảng Thứ & Giờ hoặc nhập qua Excel/CSV.';
+              '${aiFallbackNotice != null ? '$aiFallbackNotice ' : ''}'
+              'ML Kit đã đọc được $lineCount dòng văn bản trong ảnh nhưng chưa bóc tách được lịch học (Thứ/Giờ/Môn). '
+              'Bạn có thể bấm "+ Thêm buổi học" để nhập thủ công hoặc thử ảnh rõ bảng hơn.';
         });
         return;
       }
@@ -495,17 +606,21 @@ class _ImageTimetableImportDialogState
       setState(() {
         _isProcessing = false;
         _ocrStatus = OcrEngineStatus.error;
-        _statusMessage = result.errorMessage?.isNotEmpty == true
+        final ocrErr = result.errorMessage?.isNotEmpty == true
             ? result.errorMessage!
-            : 'Google ML Kit On-Device không đọc được chữ nào trong ảnh này. '
-              'Vui lòng chụp ảnh rõ nét, đủ sáng và không bị xoay ngang.';
+            : 'Google ML Kit On-Device không đọc được chữ nào trong ảnh này.';
+        _statusMessage = aiFallbackNotice != null
+            ? '$aiFallbackNotice Không thể tự động chuyển sang ML Kit ($ocrErr). Bạn vẫn có thể thêm buổi học thủ công.'
+            : ocrErr;
       });
     } catch (err) {
       if (!mounted) return;
       setState(() {
         _isProcessing = false;
         _ocrStatus = OcrEngineStatus.error;
-        _statusMessage = 'Lỗi nhận diện Google ML Kit: $err';
+        _statusMessage = aiFallbackNotice != null
+            ? '$aiFallbackNotice Lỗi ML Kit OCR trên thiết bị: $err'
+            : 'Lỗi nhận diện Google ML Kit: $err';
       });
     }
   }
@@ -1517,12 +1632,11 @@ class _ImageTimetableImportDialogState
                     ),
                   ),
                   const SizedBox(width: 8),
-                  _buildQuotaBadge(context),
                 ],
               ),
               const SizedBox(height: 2),
               Text(
-                'Hỗ trợ JPG, JPEG, PNG • Gemini Vision nhận diện đa tuần',
+                'Hỗ trợ JPG, JPEG, PNG • ML Kit OCR + Gemma 4 31B AI',
                 style: TextStyle(
                   fontSize: 12,
                   color: context.textSecondaryColor,
@@ -1538,42 +1652,6 @@ class _ImageTimetableImportDialogState
           tooltip: 'Đóng',
         ),
       ],
-    );
-  }
-
-  Widget _buildQuotaBadge(BuildContext context) {
-    final remaining = _remainingDailyQuota ?? 2;
-    final isOut = remaining <= 0;
-    final badgeColor = isOut ? AppColors.error : AppColors.success;
-
-    return Tooltip(
-      message: isOut
-          ? 'Hôm nay bạn đã dùng hết lượt AI ($remaining/$_totalDailyLimit). Bạn vẫn có thể dùng ML Kit trên thiết bị không giới hạn.'
-          : 'Hôm nay bạn còn $remaining/$_totalDailyLimit lượt phân tích AI miễn phí.',
-      child: Container(
-        key: const ValueKey('gemini_quota_badge'),
-        padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-        decoration: BoxDecoration(
-          color: badgeColor.withValues(alpha: 0.12),
-          borderRadius: BorderRadius.circular(12),
-          border: Border.all(color: badgeColor.withValues(alpha: 0.3)),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(Icons.bolt_rounded, size: 13, color: badgeColor),
-            const SizedBox(width: 2),
-            Text(
-              'AI: $remaining/$_totalDailyLimit',
-              style: TextStyle(
-                fontSize: 11,
-                fontWeight: FontWeight.bold,
-                color: badgeColor,
-              ),
-            ),
-          ],
-        ),
-      ),
     );
   }
 
@@ -2026,7 +2104,7 @@ class _ImageTimetableImportDialogState
         title = 'Đang phân tích thời khóa biểu...';
         desc =
             _statusMessage ??
-            'Gemini Vision đang phân tích cấu trúc thời khóa biểu từ ảnh.';
+            'Gemma 4 31B AI đang phân tích cấu trúc thời khóa biểu từ ảnh.';
         break;
       case OcrEngineStatus.unsupported:
         bg = AppColors.primary.withValues(alpha: 0.1);

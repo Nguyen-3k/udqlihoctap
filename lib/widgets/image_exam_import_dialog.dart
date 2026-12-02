@@ -19,7 +19,8 @@ class ImageExamImportDialog extends StatefulWidget {
   final Future<void> Function({
     required List<ClassScheduleOccurrence> occurrences,
     required List<Subject> newSubjects,
-  }) onImportOccurrences;
+  })
+  onImportOccurrences;
 
   const ImageExamImportDialog({
     super.key,
@@ -44,11 +45,6 @@ class _ImageExamImportDialogState extends State<ImageExamImportDialog> {
   bool _showImagePreview = false;
   bool _hasAnalyzed = false;
 
-  // Hạn mức AI hàng ngày của thiết bị
-  int? _remainingDailyQuota;
-  int _totalDailyLimit = 2;
-  String? _quotaResetAt;
-
   // Danh sách các dòng lịch thi đang chỉnh sửa
   final List<AiExamScheduleItem> _examItems = [];
 
@@ -67,21 +63,6 @@ class _ImageExamImportDialogState extends State<ImageExamImportDialog> {
     super.initState();
     _imagePicker = widget.imagePicker ?? DeviceTimetableImagePicker();
     _aiService = widget.aiService ?? SupabaseTimetableAiService();
-    _loadQuotaInfo();
-  }
-
-  Future<void> _loadQuotaInfo() async {
-    try {
-      final quota = await _aiService.getQuotaInfo();
-      if (!mounted) return;
-      setState(() {
-        _remainingDailyQuota =
-            (quota['remaining_daily'] ?? quota['remainingDaily'] as num?)?.toInt() ?? 2;
-        _totalDailyLimit =
-            (quota['total_daily_limit'] ?? quota['totalDailyLimit'] as num?)?.toInt() ?? 2;
-        _quotaResetAt = (quota['reset_at'] ?? quota['resetAt'])?.toString();
-      });
-    } catch (_) {}
   }
 
   Future<void> _pickImage(TimetableImageSource source) async {
@@ -127,15 +108,6 @@ class _ImageExamImportDialogState extends State<ImageExamImportDialog> {
       setState(() {
         _isAnalyzing = false;
         _hasAnalyzed = true;
-        if (result.remainingDaily != null) {
-          _remainingDailyQuota = result.remainingDaily;
-        }
-        if (result.totalDailyLimit != null) {
-          _totalDailyLimit = result.totalDailyLimit!;
-        }
-        if (result.resetAt != null) {
-          _quotaResetAt = result.resetAt;
-        }
 
         if (result.success && result.exams.isNotEmpty) {
           _examItems.clear();
@@ -242,10 +214,7 @@ class _ImageExamImportDialogState extends State<ImageExamImportDialog> {
       }
     }
 
-    final picked = await showTimePicker(
-      context: context,
-      initialTime: initial,
-    );
+    final picked = await showTimePicker(context: context, initialTime: initial);
 
     if (picked != null) {
       final formatted =
@@ -259,10 +228,7 @@ class _ImageExamImportDialogState extends State<ImageExamImportDialog> {
           ),
         );
       } else {
-        _updateExamItem(
-          index,
-          current.copyWith(endTime: formatted),
-        );
+        _updateExamItem(index, current.copyWith(endTime: formatted));
       }
     }
   }
@@ -283,7 +249,9 @@ class _ImageExamImportDialogState extends State<ImageExamImportDialog> {
     final selected = _examItems.where((e) => e.isSelected).toList();
     if (selected.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Vui lòng chọn ít nhất một buổi thi để lưu.')),
+        const SnackBar(
+          content: Text('Vui lòng chọn ít nhất một buổi thi để lưu.'),
+        ),
       );
       return;
     }
@@ -320,7 +288,9 @@ class _ImageExamImportDialogState extends State<ImageExamImportDialog> {
 
       // Nếu chưa có môn, tạo môn mới
       if (matchedSubject == null) {
-        final newColor = _palette[(existingSubjects.length + newSubjects.length) % _palette.length];
+        final newColor =
+            _palette[(existingSubjects.length + newSubjects.length) %
+                _palette.length];
         final newSub = Subject(
           id: DeviceIdentityService.generateUuidV4(),
           name: trimmedName,
@@ -393,50 +363,6 @@ class _ImageExamImportDialogState extends State<ImageExamImportDialog> {
     }
   }
 
-  void _showQuotaInfoDialog() {
-    showDialog(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        title: const Row(
-          children: [
-            Icon(Icons.shield_outlined, color: AppColors.primary, size: 22),
-            SizedBox(width: 8),
-            Text('Hạn mức AI Gemini', style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold)),
-          ],
-        ),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              'Thiết bị của bạn còn ${_remainingDailyQuota ?? 2}/$_totalDailyLimit lượt phân tích AI miễn phí trong ngày.',
-              style: const TextStyle(fontSize: 14, height: 1.4),
-            ),
-            if (_quotaResetAt != null) ...[
-              const SizedBox(height: 6),
-              Text(
-                'Thời gian làm mới tiếp theo: $_quotaResetAt',
-                style: const TextStyle(fontSize: 12, color: Colors.grey),
-              ),
-            ],
-            const SizedBox(height: 10),
-            const Text(
-              'Hạn mức được làm mới tự động mỗi ngày (00:00 UTC) nhằm đảm bảo hệ thống vận hành ổn định và tiết kiệm tài nguyên.',
-              style: TextStyle(fontSize: 13, color: Colors.grey),
-            ),
-          ],
-        ),
-        actions: [
-          FilledButton(
-            onPressed: () => Navigator.of(ctx).pop(),
-            child: const Text('Đã hiểu'),
-          ),
-        ],
-      ),
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
@@ -478,52 +404,19 @@ class _ImageExamImportDialogState extends State<ImageExamImportDialog> {
                     children: [
                       Text(
                         'Nhập lịch thi từ ảnh',
-                        style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold),
+                        style: TextStyle(
+                          fontSize: 17,
+                          fontWeight: FontWeight.bold,
+                        ),
                       ),
                       Text(
-                        'Trích xuất tự động bằng Gemini Vision AI',
+                        'Trích xuất tự động bằng Gemma 4 31B AI',
                         style: TextStyle(fontSize: 12, color: Colors.grey),
                       ),
                     ],
                   ),
                 ),
 
-                // QUOTA CHIP
-                GestureDetector(
-                  onTap: _showQuotaInfoDialog,
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                    decoration: BoxDecoration(
-                      color: (_remainingDailyQuota ?? 2) > 0
-                          ? Colors.green.withValues(alpha: 0.12)
-                          : Colors.red.withValues(alpha: 0.12),
-                      borderRadius: BorderRadius.circular(12),
-                      border: Border.all(
-                        color: (_remainingDailyQuota ?? 2) > 0 ? Colors.green : Colors.red,
-                        width: 1,
-                      ),
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(
-                          Icons.bolt_rounded,
-                          size: 14,
-                          color: (_remainingDailyQuota ?? 2) > 0 ? Colors.green : Colors.red,
-                        ),
-                        const SizedBox(width: 4),
-                        Text(
-                          'AI: ${_remainingDailyQuota ?? 2}/$_totalDailyLimit lượt',
-                          style: TextStyle(
-                            fontSize: 11,
-                            fontWeight: FontWeight.bold,
-                            color: (_remainingDailyQuota ?? 2) > 0 ? Colors.green : Colors.red,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
                 const SizedBox(width: 6),
                 IconButton(
                   icon: const Icon(Icons.close_rounded, size: 20),
@@ -544,12 +437,17 @@ class _ImageExamImportDialogState extends State<ImageExamImportDialog> {
                     // KHU VỰC CHỌN ẢNH NẾU CHƯA CÓ HOẶC CẦN ĐỔI
                     if (_selectedImage == null) ...[
                       Container(
-                        padding: const EdgeInsets.symmetric(vertical: 28, horizontal: 16),
+                        padding: const EdgeInsets.symmetric(
+                          vertical: 28,
+                          horizontal: 16,
+                        ),
                         decoration: BoxDecoration(
                           color: isDark ? Colors.grey[850] : Colors.grey[100],
                           borderRadius: BorderRadius.circular(16),
                           border: Border.all(
-                            color: isDark ? Colors.grey[700]! : Colors.grey[300]!,
+                            color: isDark
+                                ? Colors.grey[700]!
+                                : Colors.grey[300]!,
                             style: BorderStyle.solid,
                           ),
                         ),
@@ -563,13 +461,19 @@ class _ImageExamImportDialogState extends State<ImageExamImportDialog> {
                             const SizedBox(height: 12),
                             const Text(
                               'Chụp hoặc chọn ảnh lịch thi',
-                              style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold),
+                              style: TextStyle(
+                                fontSize: 15,
+                                fontWeight: FontWeight.bold,
+                              ),
                             ),
                             const SizedBox(height: 6),
                             const Text(
                               'Chấp nhận ảnh giấy báo thi, thông báo lịch thi cổng đào tạo (JPG, PNG, WEBP tối đa 8MB).',
                               textAlign: TextAlign.center,
-                              style: TextStyle(fontSize: 12, color: Colors.grey),
+                              style: TextStyle(
+                                fontSize: 12,
+                                color: Colors.grey,
+                              ),
                             ),
                             const SizedBox(height: 18),
                             Wrap(
@@ -578,15 +482,27 @@ class _ImageExamImportDialogState extends State<ImageExamImportDialog> {
                               alignment: WrapAlignment.center,
                               children: [
                                 OutlinedButton.icon(
-                                  key: const ValueKey('pick_camera_exam_button'),
-                                  onPressed: () => _pickImage(TimetableImageSource.camera),
-                                  icon: const Icon(Icons.camera_alt_rounded, size: 18),
+                                  key: const ValueKey(
+                                    'pick_camera_exam_button',
+                                  ),
+                                  onPressed: () =>
+                                      _pickImage(TimetableImageSource.camera),
+                                  icon: const Icon(
+                                    Icons.camera_alt_rounded,
+                                    size: 18,
+                                  ),
                                   label: const Text('Chụp từ Camera'),
                                 ),
                                 FilledButton.icon(
-                                  key: const ValueKey('pick_gallery_exam_button'),
-                                  onPressed: () => _pickImage(TimetableImageSource.gallery),
-                                  icon: const Icon(Icons.photo_library_rounded, size: 18),
+                                  key: const ValueKey(
+                                    'pick_gallery_exam_button',
+                                  ),
+                                  onPressed: () =>
+                                      _pickImage(TimetableImageSource.gallery),
+                                  icon: const Icon(
+                                    Icons.photo_library_rounded,
+                                    size: 18,
+                                  ),
                                   label: const Text('Chọn từ Thư viện'),
                                 ),
                               ],
@@ -597,24 +513,36 @@ class _ImageExamImportDialogState extends State<ImageExamImportDialog> {
                     ] else ...[
                       // ĐÃ CHỌN ẢNH: HIỂN THỊ THANH ĐIỀU HƯỚNG ẢNH
                       Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 8,
+                        ),
                         decoration: BoxDecoration(
                           color: isDark ? Colors.grey[850] : Colors.grey[100],
                           borderRadius: BorderRadius.circular(12),
                           border: Border.all(
-                            color: isDark ? Colors.grey[700]! : Colors.grey[300]!,
+                            color: isDark
+                                ? Colors.grey[700]!
+                                : Colors.grey[300]!,
                           ),
                         ),
                         child: Row(
                           children: [
-                            const Icon(Icons.image_outlined, size: 20, color: Colors.amber),
+                            const Icon(
+                              Icons.image_outlined,
+                              size: 20,
+                              color: Colors.amber,
+                            ),
                             const SizedBox(width: 8),
                             Expanded(
                               child: Text(
                                 _selectedImage!.name,
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+                                style: const TextStyle(
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w600,
+                                ),
                               ),
                             ),
                             TextButton.icon(
@@ -637,7 +565,8 @@ class _ImageExamImportDialogState extends State<ImageExamImportDialog> {
                             IconButton(
                               tooltip: 'Chọn ảnh khác',
                               icon: const Icon(Icons.refresh_rounded, size: 18),
-                              onPressed: () => _pickImage(TimetableImageSource.gallery),
+                              onPressed: () =>
+                                  _pickImage(TimetableImageSource.gallery),
                             ),
                           ],
                         ),
@@ -674,17 +603,25 @@ class _ImageExamImportDialogState extends State<ImageExamImportDialog> {
                             const SizedBox(
                               width: 28,
                               height: 28,
-                              child: CircularProgressIndicator(strokeWidth: 2.8),
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2.8,
+                              ),
                             ),
                             const SizedBox(height: 12),
                             const Text(
-                              'Gemini Vision đang phân tích lịch thi...',
-                              style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold),
+                              'Gemma AI đang phân tích lịch thi...',
+                              style: TextStyle(
+                                fontSize: 14,
+                                fontWeight: FontWeight.bold,
+                              ),
                             ),
                             const SizedBox(height: 4),
                             Text(
                               'Đang bóc tách môn thi, ngày thi, giờ thi và phòng thi...',
-                              style: TextStyle(fontSize: 12, color: Colors.grey[600]),
+                              style: TextStyle(
+                                fontSize: 12,
+                                color: Colors.grey[600],
+                              ),
                             ),
                           ],
                         ),
@@ -698,14 +635,20 @@ class _ImageExamImportDialogState extends State<ImageExamImportDialog> {
                         decoration: BoxDecoration(
                           color: Colors.red.withValues(alpha: 0.1),
                           borderRadius: BorderRadius.circular(12),
-                          border: Border.all(color: Colors.red.withValues(alpha: 0.3)),
+                          border: Border.all(
+                            color: Colors.red.withValues(alpha: 0.3),
+                          ),
                         ),
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Row(
                               children: [
-                                const Icon(Icons.error_outline_rounded, color: Colors.red, size: 20),
+                                const Icon(
+                                  Icons.error_outline_rounded,
+                                  color: Colors.red,
+                                  size: 20,
+                                ),
                                 const SizedBox(width: 8),
                                 Expanded(
                                   child: Text(
@@ -719,11 +662,15 @@ class _ImageExamImportDialogState extends State<ImageExamImportDialog> {
                                 ),
                               ],
                             ),
-                            if (_errorCode == 'RATE_LIMITED' || _errorCode == 'QUOTA_EXCEEDED') ...[
+                            if (_errorCode == 'RATE_LIMITED' ||
+                                _errorCode == 'QUOTA_EXCEEDED') ...[
                               const SizedBox(height: 6),
                               const Text(
                                 'Bạn đã hết lượt gọi AI miễn phí hôm nay. Bạn vẫn có thể thêm lịch thi thủ công bằng nút bên dưới.',
-                                style: TextStyle(fontSize: 12, color: Colors.redAccent),
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  color: Colors.redAccent,
+                                ),
                               ),
                             ],
                             const SizedBox(height: 8),
@@ -733,13 +680,22 @@ class _ImageExamImportDialogState extends State<ImageExamImportDialog> {
                                 if (_selectedImage != null)
                                   TextButton.icon(
                                     onPressed: _analyzeExamImage,
-                                    icon: const Icon(Icons.refresh_rounded, size: 16),
-                                    label: const Text('Thử lại AI', style: TextStyle(fontSize: 12)),
+                                    icon: const Icon(
+                                      Icons.refresh_rounded,
+                                      size: 16,
+                                    ),
+                                    label: const Text(
+                                      'Thử lại AI',
+                                      style: TextStyle(fontSize: 12),
+                                    ),
                                   ),
                                 TextButton.icon(
                                   onPressed: _addManualExamItem,
                                   icon: const Icon(Icons.add_rounded, size: 16),
-                                  label: const Text('Thêm thủ công', style: TextStyle(fontSize: 12)),
+                                  label: const Text(
+                                    'Thêm thủ công',
+                                    style: TextStyle(fontSize: 12),
+                                  ),
                                 ),
                               ],
                             ),
@@ -757,7 +713,10 @@ class _ImageExamImportDialogState extends State<ImageExamImportDialog> {
                           Expanded(
                             child: Text(
                               'Danh sách buổi thi (${_examItems.length} môn):',
-                              style: const TextStyle(fontSize: 14, fontWeight: FontWeight.bold),
+                              style: const TextStyle(
+                                fontSize: 14,
+                                fontWeight: FontWeight.bold,
+                              ),
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                             ),
@@ -767,9 +726,17 @@ class _ImageExamImportDialogState extends State<ImageExamImportDialog> {
                               TextButton(
                                 onPressed: () {
                                   setState(() {
-                                    final allSelected = _examItems.every((e) => e.isSelected);
-                                    for (int i = 0; i < _examItems.length; i++) {
-                                      _examItems[i] = _examItems[i].copyWith(isSelected: !allSelected);
+                                    final allSelected = _examItems.every(
+                                      (e) => e.isSelected,
+                                    );
+                                    for (
+                                      int i = 0;
+                                      i < _examItems.length;
+                                      i++
+                                    ) {
+                                      _examItems[i] = _examItems[i].copyWith(
+                                        isSelected: !allSelected,
+                                      );
                                     }
                                   });
                                 },
@@ -782,7 +749,10 @@ class _ImageExamImportDialogState extends State<ImageExamImportDialog> {
                               ),
                               IconButton(
                                 tooltip: 'Thêm buổi thi thủ công',
-                                icon: const Icon(Icons.add_circle_outline_rounded, color: AppColors.primary),
+                                icon: const Icon(
+                                  Icons.add_circle_outline_rounded,
+                                  color: AppColors.primary,
+                                ),
                                 onPressed: _addManualExamItem,
                               ),
                             ],
@@ -795,20 +765,33 @@ class _ImageExamImportDialogState extends State<ImageExamImportDialog> {
                       if (_hasInvalidSelectedItems) ...[
                         Container(
                           margin: const EdgeInsets.only(bottom: 8),
-                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 6,
+                          ),
                           decoration: BoxDecoration(
                             color: Colors.orange.withValues(alpha: 0.15),
                             borderRadius: BorderRadius.circular(8),
-                            border: Border.all(color: Colors.orange.withValues(alpha: 0.4)),
+                            border: Border.all(
+                              color: Colors.orange.withValues(alpha: 0.4),
+                            ),
                           ),
                           child: const Row(
                             children: [
-                              Icon(Icons.warning_amber_rounded, color: Colors.orange, size: 18),
+                              Icon(
+                                Icons.warning_amber_rounded,
+                                color: Colors.orange,
+                                size: 18,
+                              ),
                               SizedBox(width: 8),
                               Expanded(
                                 child: Text(
                                   'Một số mục được chọn còn thiếu tên môn, ngày thi hoặc giờ thi. Hãy bấm vào để bổ sung.',
-                                  style: TextStyle(fontSize: 12, color: Colors.orange, fontWeight: FontWeight.w500),
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    color: Colors.orange,
+                                    fontWeight: FontWeight.w500,
+                                  ),
                                 ),
                               ),
                             ],
@@ -824,13 +807,18 @@ class _ImageExamImportDialogState extends State<ImageExamImportDialog> {
                           return _buildExamCard(context, index);
                         },
                       ),
-                    ] else if (_hasAnalyzed && !_isAnalyzing && _errorMessage == null) ...[
+                    ] else if (_hasAnalyzed &&
+                        !_isAnalyzing &&
+                        _errorMessage == null) ...[
                       Center(
                         child: Column(
                           children: [
                             const Text(
                               'Chưa có buổi thi nào.',
-                              style: TextStyle(fontSize: 13, color: Colors.grey),
+                              style: TextStyle(
+                                fontSize: 13,
+                                color: Colors.grey,
+                              ),
                             ),
                             const SizedBox(height: 8),
                             OutlinedButton.icon(
@@ -861,7 +849,8 @@ class _ImageExamImportDialogState extends State<ImageExamImportDialog> {
                 ),
                 FilledButton.icon(
                   key: const ValueKey('save_exam_import_button'),
-                  onPressed: _examItems.any((e) => e.isSelected) && !_isAnalyzing
+                  onPressed:
+                      _examItems.any((e) => e.isSelected) && !_isAnalyzing
                       ? _confirmAndSave
                       : null,
                   icon: const Icon(Icons.check_rounded, size: 18),
@@ -908,7 +897,10 @@ class _ImageExamImportDialogState extends State<ImageExamImportDialog> {
                 Checkbox(
                   value: item.isSelected,
                   onChanged: (val) {
-                    _updateExamItem(index, item.copyWith(isSelected: val ?? false));
+                    _updateExamItem(
+                      index,
+                      item.copyWith(isSelected: val ?? false),
+                    );
                   },
                 ),
                 Expanded(
@@ -917,11 +909,21 @@ class _ImageExamImportDialogState extends State<ImageExamImportDialog> {
                     decoration: InputDecoration(
                       hintText: 'Tên môn thi *',
                       isDense: true,
-                      contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
-                      errorText: item.subjectName.trim().isEmpty ? 'Bắt buộc' : null,
+                      contentPadding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 8,
+                      ),
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                      errorText: item.subjectName.trim().isEmpty
+                          ? 'Bắt buộc'
+                          : null,
                     ),
-                    style: const TextStyle(fontSize: 14, fontWeight: FontWeight.bold),
+                    style: const TextStyle(
+                      fontSize: 14,
+                      fontWeight: FontWeight.bold,
+                    ),
                     onChanged: (val) {
                       _updateExamItem(index, item.copyWith(subjectName: val));
                     },
@@ -930,7 +932,11 @@ class _ImageExamImportDialogState extends State<ImageExamImportDialog> {
                 const SizedBox(width: 6),
                 IconButton(
                   tooltip: 'Xóa buổi thi này',
-                  icon: const Icon(Icons.delete_outline_rounded, color: Colors.red, size: 20),
+                  icon: const Icon(
+                    Icons.delete_outline_rounded,
+                    color: Colors.red,
+                    size: 20,
+                  ),
                   onPressed: () => _removeExamItem(index),
                 ),
               ],
@@ -948,7 +954,9 @@ class _ImageExamImportDialogState extends State<ImageExamImportDialog> {
                   onPressed: () => _selectDateForItem(context, index),
                   icon: const Icon(Icons.calendar_today_rounded, size: 14),
                   label: Text(
-                    item.examDate.isNotEmpty ? item.examDate : 'Chọn ngày thi *',
+                    item.examDate.isNotEmpty
+                        ? item.examDate
+                        : 'Chọn ngày thi *',
                     style: TextStyle(
                       fontSize: 12,
                       fontWeight: FontWeight.w600,
@@ -957,16 +965,22 @@ class _ImageExamImportDialogState extends State<ImageExamImportDialog> {
                   ),
                   style: OutlinedButton.styleFrom(
                     visualDensity: VisualDensity.compact,
-                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 4,
+                    ),
                   ),
                 ),
 
                 // Giờ bắt đầu
                 OutlinedButton.icon(
-                  onPressed: () => _selectTimeForItem(context, index, isStart: true),
+                  onPressed: () =>
+                      _selectTimeForItem(context, index, isStart: true),
                   icon: const Icon(Icons.access_time_rounded, size: 14),
                   label: Text(
-                    item.startTime.isNotEmpty ? 'Từ: ${item.startTime}' : 'Giờ bắt đầu *',
+                    item.startTime.isNotEmpty
+                        ? 'Từ: ${item.startTime}'
+                        : 'Giờ bắt đầu *',
                     style: TextStyle(
                       fontSize: 12,
                       fontWeight: FontWeight.w600,
@@ -975,13 +989,17 @@ class _ImageExamImportDialogState extends State<ImageExamImportDialog> {
                   ),
                   style: OutlinedButton.styleFrom(
                     visualDensity: VisualDensity.compact,
-                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 4,
+                    ),
                   ),
                 ),
 
                 // Giờ kết thúc (tùy chọn)
                 OutlinedButton.icon(
-                  onPressed: () => _selectTimeForItem(context, index, isStart: false),
+                  onPressed: () =>
+                      _selectTimeForItem(context, index, isStart: false),
                   icon: const Icon(Icons.timer_off_outlined, size: 14),
                   label: Text(
                     (item.endTime != null && item.endTime!.isNotEmpty)
@@ -991,7 +1009,10 @@ class _ImageExamImportDialogState extends State<ImageExamImportDialog> {
                   ),
                   style: OutlinedButton.styleFrom(
                     visualDensity: VisualDensity.compact,
-                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 4,
+                    ),
                   ),
                 ),
               ],
@@ -1009,9 +1030,17 @@ class _ImageExamImportDialogState extends State<ImageExamImportDialog> {
                     decoration: InputDecoration(
                       hintText: 'Phòng thi',
                       isDense: true,
-                      prefixIcon: const Icon(Icons.location_on_outlined, size: 16),
-                      contentPadding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
+                      prefixIcon: const Icon(
+                        Icons.location_on_outlined,
+                        size: 16,
+                      ),
+                      contentPadding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 6,
+                      ),
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(8),
+                      ),
                     ),
                     style: const TextStyle(fontSize: 12),
                     onChanged: (val) {
@@ -1030,8 +1059,13 @@ class _ImageExamImportDialogState extends State<ImageExamImportDialog> {
                       hintText: 'Hình thức (Tự luận...)',
                       isDense: true,
                       prefixIcon: const Icon(Icons.edit_note_rounded, size: 16),
-                      contentPadding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
+                      contentPadding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 6,
+                      ),
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(8),
+                      ),
                     ),
                     style: const TextStyle(fontSize: 12),
                     onChanged: (val) {
@@ -1050,8 +1084,13 @@ class _ImageExamImportDialogState extends State<ImageExamImportDialog> {
                       hintText: 'Ghi chú, SBD...',
                       isDense: true,
                       prefixIcon: const Icon(Icons.note_alt_outlined, size: 16),
-                      contentPadding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
+                      contentPadding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 6,
+                      ),
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(8),
+                      ),
                     ),
                     style: const TextStyle(fontSize: 12),
                     onChanged: (val) {
@@ -1067,12 +1106,19 @@ class _ImageExamImportDialogState extends State<ImageExamImportDialog> {
               const SizedBox(height: 6),
               Row(
                 children: [
-                  const Icon(Icons.info_outline_rounded, color: Colors.orange, size: 14),
+                  const Icon(
+                    Icons.info_outline_rounded,
+                    color: Colors.orange,
+                    size: 14,
+                  ),
                   const SizedBox(width: 4),
                   Expanded(
                     child: Text(
                       'Lưu ý: ${item.reviewReasons.join(", ")}',
-                      style: const TextStyle(fontSize: 11, color: Colors.orange),
+                      style: const TextStyle(
+                        fontSize: 11,
+                        color: Colors.orange,
+                      ),
                     ),
                   ),
                 ],

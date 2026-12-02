@@ -568,12 +568,9 @@ void main() {
 
         await tester.pumpAndSettle();
 
-        // Kiểm tra có badge AI
-        expect(
-          find.byKey(const ValueKey('gemini_quota_badge')),
-          findsOneWidget,
-        );
-        expect(find.text('AI: 2/2'), findsOneWidget);
+        // Không còn hiển thị badge giới hạn lượt AI trên tiêu đề
+        expect(find.byKey(const ValueKey('gemini_quota_badge')), findsNothing);
+        expect(find.text('AI: 2/2'), findsNothing);
       },
     );
 
@@ -628,19 +625,19 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        // Badge cập nhật thành AI: 0/2
-        expect(find.text('AI: 0/2'), findsOneWidget);
+        // Không hiển thị badge 0/2
+        expect(find.text('AI: 0/2'), findsNothing);
 
         // Ảnh vẫn được giữ nguyên
         expect(find.text('test_timetable.png'), findsOneWidget);
 
-        // Hiển thị nút fallback ML Kit trên thiết bị
+        // Hiển thị nút thử lại / ML Kit trên thiết bị và nút thêm thủ công
         expect(
           find.byKey(const ValueKey('try_mlkit_fallback_button')),
           findsOneWidget,
         );
         expect(
-          find.text('Thử nhận diện bằng ML Kit trên thiết bị'),
+          find.byKey(const ValueKey('add_manual_schedule_from_image_button')),
           findsOneWidget,
         );
       },
@@ -697,22 +694,14 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        // Nhấn quét AI -> gặp lỗi hết quota
+        // Nhấn quét AI -> Gemini báo lỗi -> tự động chuyển sang ML Kit fallback
         await tester.tap(
           find.byKey(const ValueKey('start_ocr_recognition_button')),
         );
         await tester.pumpAndSettle();
 
-        expect(
-          find.byKey(const ValueKey('try_mlkit_fallback_button')),
-          findsOneWidget,
-        );
-
-        // Nhấn thử ML Kit fallback -> chạy thành công bằng mock recognizer
-        await tester.tap(
-          find.byKey(const ValueKey('try_mlkit_fallback_button')),
-        );
-        await tester.pumpAndSettle();
+        // ML Kit tự động chạy và bóc tách được môn Toán cao cấp để người dùng kiểm tra
+        expect(find.textContaining('Toán cao cấp'), findsWidgets);
 
         // Người dùng vẫn có thể bấm Thêm buổi học thủ công
         expect(

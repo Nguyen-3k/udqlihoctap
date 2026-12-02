@@ -414,6 +414,9 @@ class AiTimetableResult {
   final int promptTokens;
   final int outputTokens;
   final int totalTokens;
+  final bool usedFallback;
+  final String? model;
+  final String? outcome;
 
   const AiTimetableResult({
     required this.success,
@@ -432,6 +435,9 @@ class AiTimetableResult {
     this.promptTokens = 0,
     this.outputTokens = 0,
     this.totalTokens = 0,
+    this.usedFallback = false,
+    this.model,
+    this.outcome,
   });
 
   /// Danh sách tất cả các buổi học được phát hiện từ mọi tuần
@@ -523,6 +529,9 @@ class AiTimetableResult {
       promptTokens: pTokens,
       outputTokens: oTokens,
       totalTokens: tTokens,
+      usedFallback: json['usedFallback'] == true,
+      model: json['model']?.toString(),
+      outcome: json['outcome']?.toString(),
     );
   }
 

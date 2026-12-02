@@ -40,11 +40,6 @@ class _ImageSubjectImportDialogState extends State<ImageSubjectImportDialog> {
   bool _showImagePreview = false;
   bool _hasAnalyzed = false;
 
-  // Hạn mức AI hàng ngày của thiết bị
-  int? _remainingDailyQuota;
-  int _totalDailyLimit = 2;
-  String? _quotaResetAt;
-
   // Danh sách các môn học đang chỉnh sửa
   final List<AiSubjectItem> _subjectItems = [];
 
@@ -72,21 +67,6 @@ class _ImageSubjectImportDialogState extends State<ImageSubjectImportDialog> {
     super.initState();
     _imagePicker = widget.imagePicker ?? DeviceTimetableImagePicker();
     _aiService = widget.aiService ?? SupabaseTimetableAiService();
-    _loadQuotaInfo();
-  }
-
-  Future<void> _loadQuotaInfo() async {
-    try {
-      final quota = await _aiService.getQuotaInfo();
-      if (!mounted) return;
-      setState(() {
-        _remainingDailyQuota =
-            (quota['remaining_daily'] ?? quota['remainingDaily'] as num?)?.toInt() ?? 2;
-        _totalDailyLimit =
-            (quota['total_daily_limit'] ?? quota['totalDailyLimit'] as num?)?.toInt() ?? 2;
-        _quotaResetAt = (quota['reset_at'] ?? quota['resetAt'])?.toString();
-      });
-    } catch (_) {}
   }
 
   Future<void> _pickImage(TimetableImageSource source) async {
@@ -140,15 +120,6 @@ class _ImageSubjectImportDialogState extends State<ImageSubjectImportDialog> {
       setState(() {
         _isAnalyzing = false;
         _hasAnalyzed = true;
-        if (result.remainingDaily != null) {
-          _remainingDailyQuota = result.remainingDaily;
-        }
-        if (result.totalDailyLimit != null) {
-          _totalDailyLimit = result.totalDailyLimit!;
-        }
-        if (result.resetAt != null) {
-          _quotaResetAt = result.resetAt;
-        }
 
         if (result.success && result.subjects.isNotEmpty) {
           _subjectItems.clear();
@@ -182,11 +153,7 @@ class _ImageSubjectImportDialogState extends State<ImageSubjectImportDialog> {
   void _addManualSubject() {
     setState(() {
       _subjectItems.add(
-        const AiSubjectItem(
-          name: '',
-          isSelected: true,
-          isDuplicate: false,
-        ),
+        const AiSubjectItem(name: '', isSelected: true, isDuplicate: false),
       );
     });
   }
@@ -211,7 +178,9 @@ class _ImageSubjectImportDialogState extends State<ImageSubjectImportDialog> {
 
     if (selected.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Vui lòng chọn ít nhất một môn học hợp lệ để thêm.')),
+        const SnackBar(
+          content: Text('Vui lòng chọn ít nhất một môn học hợp lệ để thêm.'),
+        ),
       );
       return;
     }
@@ -243,7 +212,9 @@ class _ImageSubjectImportDialogState extends State<ImageSubjectImportDialog> {
 
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text('Đã thêm thành công ${newSubjects.length} môn học mới!'),
+          content: Text(
+            'Đã thêm thành công ${newSubjects.length} môn học mới!',
+          ),
           backgroundColor: Colors.green,
         ),
       );
@@ -258,55 +229,13 @@ class _ImageSubjectImportDialogState extends State<ImageSubjectImportDialog> {
     }
   }
 
-  void _showQuotaInfoDialog() {
-    showDialog(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        title: const Row(
-          children: [
-            Icon(Icons.shield_outlined, color: AppColors.primary, size: 22),
-            SizedBox(width: 8),
-            Text('Hạn mức AI Gemini', style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold)),
-          ],
-        ),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              'Thiết bị của bạn còn ${_remainingDailyQuota ?? 2}/$_totalDailyLimit lượt phân tích AI miễn phí trong ngày.',
-              style: const TextStyle(fontSize: 14, height: 1.4),
-            ),
-            if (_quotaResetAt != null) ...[
-              const SizedBox(height: 6),
-              Text(
-                'Thời gian làm mới tiếp theo: $_quotaResetAt',
-                style: const TextStyle(fontSize: 12, color: Colors.grey),
-              ),
-            ],
-            const SizedBox(height: 10),
-            const Text(
-              'Hạn mức được làm mới tự động mỗi ngày (00:00 UTC) nhằm đảm bảo hệ thống vận hành ổn định và tiết kiệm tài nguyên.',
-              style: TextStyle(fontSize: 13, color: Colors.grey),
-            ),
-          ],
-        ),
-        actions: [
-          FilledButton(
-            onPressed: () => Navigator.of(ctx).pop(),
-            child: const Text('Đã hiểu'),
-          ),
-        ],
-      ),
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final primaryColor = Theme.of(context).primaryColor;
-    final selectedCount = _subjectItems.where((s) => s.isSelected && s.name.trim().isNotEmpty).length;
+    final selectedCount = _subjectItems
+        .where((s) => s.isSelected && s.name.trim().isNotEmpty)
+        .length;
 
     return Dialog(
       insetPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 20),
@@ -343,52 +272,19 @@ class _ImageSubjectImportDialogState extends State<ImageSubjectImportDialog> {
                     children: [
                       Text(
                         'Nhập môn học từ ảnh',
-                        style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold),
+                        style: TextStyle(
+                          fontSize: 17,
+                          fontWeight: FontWeight.bold,
+                        ),
                       ),
                       Text(
-                        'Gemini AI chỉ trích xuất tên môn học',
+                        'Gemma AI chỉ trích xuất tên môn học',
                         style: TextStyle(fontSize: 12, color: Colors.grey),
                       ),
                     ],
                   ),
                 ),
 
-                // QUOTA CHIP
-                GestureDetector(
-                  onTap: _showQuotaInfoDialog,
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                    decoration: BoxDecoration(
-                      color: (_remainingDailyQuota ?? 2) > 0
-                          ? Colors.green.withValues(alpha: 0.12)
-                          : Colors.red.withValues(alpha: 0.12),
-                      borderRadius: BorderRadius.circular(12),
-                      border: Border.all(
-                        color: (_remainingDailyQuota ?? 2) > 0 ? Colors.green : Colors.red,
-                        width: 1,
-                      ),
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(
-                          Icons.bolt_rounded,
-                          size: 14,
-                          color: (_remainingDailyQuota ?? 2) > 0 ? Colors.green : Colors.red,
-                        ),
-                        const SizedBox(width: 4),
-                        Text(
-                          'AI: ${_remainingDailyQuota ?? 2}/$_totalDailyLimit lượt',
-                          style: TextStyle(
-                            fontSize: 11,
-                            fontWeight: FontWeight.bold,
-                            color: (_remainingDailyQuota ?? 2) > 0 ? Colors.green : Colors.red,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
                 const SizedBox(width: 6),
                 IconButton(
                   icon: const Icon(Icons.close_rounded, size: 20),
@@ -409,12 +305,17 @@ class _ImageSubjectImportDialogState extends State<ImageSubjectImportDialog> {
                     // KHU VỰC CHỌN ẢNH
                     if (_selectedImage == null) ...[
                       Container(
-                        padding: const EdgeInsets.symmetric(vertical: 26, horizontal: 16),
+                        padding: const EdgeInsets.symmetric(
+                          vertical: 26,
+                          horizontal: 16,
+                        ),
                         decoration: BoxDecoration(
                           color: isDark ? Colors.grey[850] : Colors.grey[100],
                           borderRadius: BorderRadius.circular(16),
                           border: Border.all(
-                            color: isDark ? Colors.grey[700]! : Colors.grey[300]!,
+                            color: isDark
+                                ? Colors.grey[700]!
+                                : Colors.grey[300]!,
                           ),
                         ),
                         child: Column(
@@ -427,13 +328,19 @@ class _ImageSubjectImportDialogState extends State<ImageSubjectImportDialog> {
                             const SizedBox(height: 10),
                             const Text(
                               'Chụp hoặc chọn ảnh danh sách môn học',
-                              style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold),
+                              style: TextStyle(
+                                fontSize: 15,
+                                fontWeight: FontWeight.bold,
+                              ),
                             ),
                             const SizedBox(height: 6),
                             const Text(
                               'Chấp nhận ảnh chụp chương trình đào tạo, phiếu đăng ký môn, bảng điểm (JPG, PNG, WEBP tối đa 8MB).',
                               textAlign: TextAlign.center,
-                              style: TextStyle(fontSize: 12, color: Colors.grey),
+                              style: TextStyle(
+                                fontSize: 12,
+                                color: Colors.grey,
+                              ),
                             ),
                             const SizedBox(height: 16),
                             Wrap(
@@ -442,15 +349,27 @@ class _ImageSubjectImportDialogState extends State<ImageSubjectImportDialog> {
                               alignment: WrapAlignment.center,
                               children: [
                                 OutlinedButton.icon(
-                                  key: const ValueKey('pick_camera_subject_button'),
-                                  onPressed: () => _pickImage(TimetableImageSource.camera),
-                                  icon: const Icon(Icons.camera_alt_rounded, size: 18),
+                                  key: const ValueKey(
+                                    'pick_camera_subject_button',
+                                  ),
+                                  onPressed: () =>
+                                      _pickImage(TimetableImageSource.camera),
+                                  icon: const Icon(
+                                    Icons.camera_alt_rounded,
+                                    size: 18,
+                                  ),
                                   label: const Text('Chụp từ Camera'),
                                 ),
                                 FilledButton.icon(
-                                  key: const ValueKey('pick_gallery_subject_button'),
-                                  onPressed: () => _pickImage(TimetableImageSource.gallery),
-                                  icon: const Icon(Icons.photo_library_rounded, size: 18),
+                                  key: const ValueKey(
+                                    'pick_gallery_subject_button',
+                                  ),
+                                  onPressed: () =>
+                                      _pickImage(TimetableImageSource.gallery),
+                                  icon: const Icon(
+                                    Icons.photo_library_rounded,
+                                    size: 18,
+                                  ),
                                   label: const Text('Chọn từ Thư viện'),
                                 ),
                               ],
@@ -461,24 +380,36 @@ class _ImageSubjectImportDialogState extends State<ImageSubjectImportDialog> {
                     ] else ...[
                       // ĐÃ CHỌN ẢNH
                       Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 8,
+                        ),
                         decoration: BoxDecoration(
                           color: isDark ? Colors.grey[850] : Colors.grey[100],
                           borderRadius: BorderRadius.circular(12),
                           border: Border.all(
-                            color: isDark ? Colors.grey[700]! : Colors.grey[300]!,
+                            color: isDark
+                                ? Colors.grey[700]!
+                                : Colors.grey[300]!,
                           ),
                         ),
                         child: Row(
                           children: [
-                            const Icon(Icons.image_outlined, size: 20, color: AppColors.primary),
+                            const Icon(
+                              Icons.image_outlined,
+                              size: 20,
+                              color: AppColors.primary,
+                            ),
                             const SizedBox(width: 8),
                             Expanded(
                               child: Text(
                                 _selectedImage!.name,
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+                                style: const TextStyle(
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w600,
+                                ),
                               ),
                             ),
                             TextButton.icon(
@@ -501,7 +432,8 @@ class _ImageSubjectImportDialogState extends State<ImageSubjectImportDialog> {
                             IconButton(
                               tooltip: 'Chọn ảnh khác',
                               icon: const Icon(Icons.refresh_rounded, size: 18),
-                              onPressed: () => _pickImage(TimetableImageSource.gallery),
+                              onPressed: () =>
+                                  _pickImage(TimetableImageSource.gallery),
                             ),
                           ],
                         ),
@@ -538,17 +470,25 @@ class _ImageSubjectImportDialogState extends State<ImageSubjectImportDialog> {
                             const SizedBox(
                               width: 28,
                               height: 28,
-                              child: CircularProgressIndicator(strokeWidth: 2.8),
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2.8,
+                              ),
                             ),
                             const SizedBox(height: 12),
                             const Text(
-                              'Gemini AI đang nhận diện danh sách môn học...',
-                              style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold),
+                              'Gemma AI đang nhận diện danh sách môn học...',
+                              style: TextStyle(
+                                fontSize: 14,
+                                fontWeight: FontWeight.bold,
+                              ),
                             ),
                             const SizedBox(height: 4),
                             Text(
                               'Đang lọc bỏ mã môn, số tín chỉ và thông tin rác...',
-                              style: TextStyle(fontSize: 12, color: Colors.grey[600]),
+                              style: TextStyle(
+                                fontSize: 12,
+                                color: Colors.grey[600],
+                              ),
                             ),
                           ],
                         ),
@@ -562,14 +502,20 @@ class _ImageSubjectImportDialogState extends State<ImageSubjectImportDialog> {
                         decoration: BoxDecoration(
                           color: Colors.red.withValues(alpha: 0.1),
                           borderRadius: BorderRadius.circular(12),
-                          border: Border.all(color: Colors.red.withValues(alpha: 0.3)),
+                          border: Border.all(
+                            color: Colors.red.withValues(alpha: 0.3),
+                          ),
                         ),
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Row(
                               children: [
-                                const Icon(Icons.error_outline_rounded, color: Colors.red, size: 20),
+                                const Icon(
+                                  Icons.error_outline_rounded,
+                                  color: Colors.red,
+                                  size: 20,
+                                ),
                                 const SizedBox(width: 8),
                                 Expanded(
                                   child: Text(
@@ -583,11 +529,15 @@ class _ImageSubjectImportDialogState extends State<ImageSubjectImportDialog> {
                                 ),
                               ],
                             ),
-                            if (_errorCode == 'RATE_LIMITED' || _errorCode == 'QUOTA_EXCEEDED') ...[
+                            if (_errorCode == 'RATE_LIMITED' ||
+                                _errorCode == 'QUOTA_EXCEEDED') ...[
                               const SizedBox(height: 6),
                               const Text(
                                 'Bạn đã hết lượt gọi AI miễn phí hôm nay. Bạn vẫn có thể thêm môn học thủ công bằng nút bên dưới.',
-                                style: TextStyle(fontSize: 12, color: Colors.redAccent),
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  color: Colors.redAccent,
+                                ),
                               ),
                             ],
                             const SizedBox(height: 8),
@@ -597,13 +547,22 @@ class _ImageSubjectImportDialogState extends State<ImageSubjectImportDialog> {
                                 if (_selectedImage != null)
                                   TextButton.icon(
                                     onPressed: _analyzeSubjectImage,
-                                    icon: const Icon(Icons.refresh_rounded, size: 16),
-                                    label: const Text('Thử lại AI', style: TextStyle(fontSize: 12)),
+                                    icon: const Icon(
+                                      Icons.refresh_rounded,
+                                      size: 16,
+                                    ),
+                                    label: const Text(
+                                      'Thử lại AI',
+                                      style: TextStyle(fontSize: 12),
+                                    ),
                                   ),
                                 TextButton.icon(
                                   onPressed: _addManualSubject,
                                   icon: const Icon(Icons.add_rounded, size: 16),
-                                  label: const Text('Thêm thủ công', style: TextStyle(fontSize: 12)),
+                                  label: const Text(
+                                    'Thêm thủ công',
+                                    style: TextStyle(fontSize: 12),
+                                  ),
                                 ),
                               ],
                             ),
@@ -621,7 +580,10 @@ class _ImageSubjectImportDialogState extends State<ImageSubjectImportDialog> {
                           Expanded(
                             child: Text(
                               'Các môn nhận diện được (${_subjectItems.length}):',
-                              style: const TextStyle(fontSize: 14, fontWeight: FontWeight.bold),
+                              style: const TextStyle(
+                                fontSize: 14,
+                                fontWeight: FontWeight.bold,
+                              ),
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                             ),
@@ -631,9 +593,16 @@ class _ImageSubjectImportDialogState extends State<ImageSubjectImportDialog> {
                               TextButton(
                                 onPressed: () {
                                   setState(() {
-                                    final allSelected = _subjectItems.every((s) => s.isSelected);
-                                    for (int i = 0; i < _subjectItems.length; i++) {
-                                      _subjectItems[i] = _subjectItems[i].copyWith(isSelected: !allSelected);
+                                    final allSelected = _subjectItems.every(
+                                      (s) => s.isSelected,
+                                    );
+                                    for (
+                                      int i = 0;
+                                      i < _subjectItems.length;
+                                      i++
+                                    ) {
+                                      _subjectItems[i] = _subjectItems[i]
+                                          .copyWith(isSelected: !allSelected);
                                     }
                                   });
                                 },
@@ -646,7 +615,10 @@ class _ImageSubjectImportDialogState extends State<ImageSubjectImportDialog> {
                               ),
                               IconButton(
                                 tooltip: 'Thêm dòng môn học',
-                                icon: const Icon(Icons.add_circle_outline_rounded, color: AppColors.primary),
+                                icon: const Icon(
+                                  Icons.add_circle_outline_rounded,
+                                  color: AppColors.primary,
+                                ),
                                 onPressed: _addManualSubject,
                               ),
                             ],
@@ -663,13 +635,18 @@ class _ImageSubjectImportDialogState extends State<ImageSubjectImportDialog> {
                           return _buildSubjectRow(context, index);
                         },
                       ),
-                    ] else if (_hasAnalyzed && !_isAnalyzing && _errorMessage == null) ...[
+                    ] else if (_hasAnalyzed &&
+                        !_isAnalyzing &&
+                        _errorMessage == null) ...[
                       Center(
                         child: Column(
                           children: [
                             const Text(
                               'Chưa có môn học nào.',
-                              style: TextStyle(fontSize: 13, color: Colors.grey),
+                              style: TextStyle(
+                                fontSize: 13,
+                                color: Colors.grey,
+                              ),
                             ),
                             const SizedBox(height: 8),
                             OutlinedButton.icon(
@@ -700,7 +677,9 @@ class _ImageSubjectImportDialogState extends State<ImageSubjectImportDialog> {
                 ),
                 FilledButton.icon(
                   key: const ValueKey('save_subject_import_button'),
-                  onPressed: selectedCount > 0 && !_isAnalyzing ? _confirmAndSave : null,
+                  onPressed: selectedCount > 0 && !_isAnalyzing
+                      ? _confirmAndSave
+                      : null,
                   icon: const Icon(Icons.check_rounded, size: 18),
                   label: Text('Thêm $selectedCount môn học'),
                 ),
@@ -743,7 +722,10 @@ class _ImageSubjectImportDialogState extends State<ImageSubjectImportDialog> {
                 hintText: 'Tên môn học...',
                 isDense: true,
                 border: InputBorder.none,
-                contentPadding: EdgeInsets.symmetric(horizontal: 6, vertical: 8),
+                contentPadding: EdgeInsets.symmetric(
+                  horizontal: 6,
+                  vertical: 8,
+                ),
               ),
               style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
               onChanged: (val) {
@@ -771,7 +753,11 @@ class _ImageSubjectImportDialogState extends State<ImageSubjectImportDialog> {
           ],
           IconButton(
             tooltip: 'Xóa dòng này',
-            icon: const Icon(Icons.delete_outline_rounded, color: Colors.red, size: 20),
+            icon: const Icon(
+              Icons.delete_outline_rounded,
+              color: Colors.red,
+              size: 20,
+            ),
             onPressed: () => _removeSubject(index),
           ),
         ],
