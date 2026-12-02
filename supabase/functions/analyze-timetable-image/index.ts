@@ -399,10 +399,13 @@ Deno.serve(async (req: Request) => {
   }
 
   // 11. Chuẩn bị Gemini Payload theo tính năng
-  const candidateModels = [
-    configuredModel,
-    ...(configuredModel !== "gemini-3-flash-preview" ? ["gemini-3-flash-preview"] : []),
-  ];
+  const candidateModels = Array.from(
+    new Set([
+      configuredModel,
+      "gemini-3-flash-preview",
+      "gemini-2.5-flash",
+    ])
+  );
 
   let activeVisionPrompt = TIMETABLE_VISION_PROMPT;
   let activeJsonSchema: any = TIMETABLE_JSON_SCHEMA;
@@ -566,15 +569,22 @@ Deno.serve(async (req: Request) => {
         break;
       }
 
-      if (lastStatusCode === 503 && i < candidateModels.length - 1) {
+      const shouldFailover =
+        lastStatusCode === 503 ||
+        lastStatusCode === 500 ||
+        lastStatusCode === 502 ||
+        lastStatusCode === 504 ||
+        lastStatusCode === 404 ||
+        lastStatusCode === 429;
+      if (shouldFailover && i < candidateModels.length - 1) {
         if (
           isAiAssistant &&
           aiDeadlineAt - Date.now() < AI_ASSISTANT_LIMITS.minFallbackBudgetMs
         ) {
-          console.warn("[AI Assistant Failover Skipped] Insufficient remaining budget after 503.");
+          console.warn(`[AI Assistant Failover Skipped] Insufficient remaining budget after ${lastStatusCode}.`);
           break;
         }
-        console.log(`[Gemini Failover] Chuyển tiếp sang ${candidateModels[i + 1]} do 503 spike.`);
+        console.log(`[Gemini Failover] Model ${activeModel} failed (${lastStatusCode}), switching to ${candidateModels[i + 1]}.`);
         continue;
       }
 

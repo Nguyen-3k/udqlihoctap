@@ -423,7 +423,9 @@ class SmartSchedulingEngine {
     }
 
     // 6. Kiểm tra xung đột lần cuối bằng ScheduleConflictService trước khi trả đề xuất
+    final proposalId = 'prop_${createdTimestampUtc.microsecondsSinceEpoch}';
     final rawProposal = SmartTimetableProposal(
+      proposalId: proposalId,
       generatedAt: createdTimestampUtc,
       proposedSessions: proposedSessions,
       unscheduledTasks: unscheduled,
@@ -468,6 +470,7 @@ class SmartSchedulingEngine {
     }
 
     return SmartTimetableProposal(
+      proposalId: proposalId,
       generatedAt: createdTimestampUtc,
       proposedSessions: safeSessions,
       unscheduledTasks: extraUnscheduled,

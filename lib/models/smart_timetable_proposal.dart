@@ -147,6 +147,26 @@ class ProposedStudySession {
   String get startTime => session.startTime;
   String get endTime => session.endTime;
   int get durationMinutes => session.durationMinutes;
+
+  Map<String, dynamic> toJson() => {
+        'session': session.toMap(),
+        'task': task.toMap(),
+        'priorityScore': priorityScore,
+        'reason': reason,
+      };
+
+  factory ProposedStudySession.fromJson(Map<String, dynamic> json) {
+    return ProposedStudySession(
+      session: ScheduledStudySession.fromMap(
+        Map<String, dynamic>.from(json['session'] as Map),
+      ),
+      task: StudyTask.fromMap(
+        Map<String, dynamic>.from(json['task'] as Map),
+      ),
+      priorityScore: (json['priorityScore'] as num?)?.toDouble() ?? 0.0,
+      reason: json['reason']?.toString() ?? '',
+    );
+  }
 }
 
 /// Công việc hoặc phần thời lượng chưa thể xếp lịch kèm lý do rõ ràng.
@@ -160,21 +180,43 @@ class UnscheduledTaskItem {
     required this.unallocatedMinutes,
     required this.reason,
   });
+
+  Map<String, dynamic> toJson() => {
+        'task': task.toMap(),
+        'unallocatedMinutes': unallocatedMinutes,
+        'reason': reason,
+      };
+
+  factory UnscheduledTaskItem.fromJson(Map<String, dynamic> json) {
+    return UnscheduledTaskItem(
+      task: StudyTask.fromMap(
+        Map<String, dynamic>.from(json['task'] as Map),
+      ),
+      unallocatedMinutes: (json['unallocatedMinutes'] as num?)?.toInt() ?? 0,
+      reason: json['reason']?.toString() ?? '',
+    );
+  }
 }
 
 /// Toàn bộ kế hoạch đề xuất độc lập do `SmartSchedulingEngine` tạo ra.
 class SmartTimetableProposal {
+  final String proposalId;
   final DateTime generatedAt;
   final List<ProposedStudySession> proposedSessions;
   final List<UnscheduledTaskItem> unscheduledTasks;
   final List<String> warnings;
 
   const SmartTimetableProposal({
+    this.proposalId = '',
     required this.generatedAt,
     required this.proposedSessions,
     required this.unscheduledTasks,
     required this.warnings,
   });
+
+  String get effectiveProposalId => proposalId.isNotEmpty
+      ? proposalId
+      : 'prop_${generatedAt.toUtc().microsecondsSinceEpoch}';
 
   int get totalAllocatedMinutes =>
       proposedSessions.fold(0, (sum, item) => sum + item.durationMinutes);
@@ -184,4 +226,40 @@ class SmartTimetableProposal {
 
   bool get hasProposals => proposedSessions.isNotEmpty;
   bool get hasUnscheduled => unscheduledTasks.isNotEmpty;
+
+  Map<String, dynamic> toJson() => {
+        'proposalId': effectiveProposalId,
+        'generatedAt': generatedAt.toUtc().toIso8601String(),
+        'proposedSessions': proposedSessions.map((e) => e.toJson()).toList(),
+        'unscheduledTasks': unscheduledTasks.map((e) => e.toJson()).toList(),
+        'warnings': warnings,
+      };
+
+  factory SmartTimetableProposal.fromJson(Map<String, dynamic> json) {
+    final sessionsRaw = json['proposedSessions'] as List? ?? const [];
+    final unscheduledRaw = json['unscheduledTasks'] as List? ?? const [];
+    final warningsRaw = json['warnings'] as List? ?? const [];
+    return SmartTimetableProposal(
+      proposalId: json['proposalId']?.toString() ?? '',
+      generatedAt: DateTime.tryParse(json['generatedAt']?.toString() ?? '') ??
+          DateTime.now(),
+      proposedSessions: sessionsRaw
+          .whereType<Map>()
+          .map(
+            (e) => ProposedStudySession.fromJson(
+              Map<String, dynamic>.from(e),
+            ),
+          )
+          .toList(),
+      unscheduledTasks: unscheduledRaw
+          .whereType<Map>()
+          .map(
+            (e) => UnscheduledTaskItem.fromJson(
+              Map<String, dynamic>.from(e),
+            ),
+          )
+          .toList(),
+      warnings: warningsRaw.map((e) => e.toString()).toList(),
+    );
+  }
 }

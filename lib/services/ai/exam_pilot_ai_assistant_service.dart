@@ -2,7 +2,6 @@ import 'dart:async';
 import 'dart:convert';
 import 'package:http/http.dart' as http;
 
-import '../../config/supabase_config.dart';
 import '../../models/ai_assistant_models.dart';
 import '../../models/class_schedule.dart';
 import '../../models/class_schedule_occurrence.dart';
@@ -19,11 +18,12 @@ import '../../models/task_priority.dart';
 import '../../models/task_status.dart';
 import '../../models/user_profile.dart';
 import '../class_schedule_resolver.dart';
-import '../device_identity_service.dart';
 import '../schedule_conflict_service.dart';
 import '../smart_scheduling_engine.dart';
 import 'ai_assistant_config.dart';
 import 'ai_scope_and_token_guard.dart';
+import 'ollama_chat_provider.dart';
+import 'ollama_config.dart';
 
 class AiAssistantDataSnapshot {
   final List<StudyTask> tasks;
@@ -54,8 +54,7 @@ class AiAssistantDataSnapshot {
 }
 
 class ExamPilotAiAssistantService {
-  final http.Client _httpClient;
-  final DeviceIdentityService _deviceIdentityService;
+  final OllamaChatProvider _ollamaProvider;
   final AiScopeAndTokenGuard _guard;
   final SmartSchedulingEngine _schedulingEngine;
   final ScheduleConflictService _conflictService;
@@ -64,15 +63,14 @@ class ExamPilotAiAssistantService {
 
   ExamPilotAiAssistantService({
     http.Client? httpClient,
-    DeviceIdentityService? deviceIdentityService,
+    OllamaChatProvider? ollamaProvider,
     AiScopeAndTokenGuard? guard,
     SmartSchedulingEngine schedulingEngine = const SmartSchedulingEngine(),
     ScheduleConflictService conflictService = const ScheduleConflictService(),
     ClassScheduleResolver scheduleResolver = const ClassScheduleResolver(),
     this.allowRemoteAi = true,
-  }) : _httpClient = httpClient ?? http.Client(),
-       _deviceIdentityService =
-           deviceIdentityService ?? DeviceIdentityService(),
+  }) : _ollamaProvider =
+           ollamaProvider ?? OllamaChatProvider(httpClient: httpClient),
        _guard = guard ?? AiScopeAndTokenGuard(),
        _schedulingEngine = schedulingEngine,
        _conflictService = conflictService,
@@ -80,13 +78,140 @@ class ExamPilotAiAssistantService {
 
   bool get isInFlight => _guard.isInFlight;
 
+  Future<OllamaConnectionCheckResult> checkOllamaConnection() {
+    return _ollamaProvider.checkConnection();
+  }
+
+  /// Trích xuất và cập nhật bộ nhớ ngữ cảnh từ lịch sử hội thoại (tin mới ghi đè tin cũ).
+  AiConversationMemory extractMemoryFromConversation({
+    required List<AiChatMessage> messages,
+    required List<Subject> subjects,
+    AiConversationMemory existingMemory = const AiConversationMemory(),
+    DateTime? now,
+  }) {
+    var activeSubjectId = existingMemory.activeSubjectId;
+    var activeSubjectName = existingMemory.activeSubjectName;
+    var activeTaskIds = List<String>.from(existingMemory.activeTaskIds);
+    var goal = existingMemory.goal;
+    var preferredPeriod = existingMemory.preferredPeriod;
+    final avoidedPeriods = Set<String>.from(existingMemory.avoidedPeriods);
+
+    final knownSubjects = <Subject>[...subjects];
+    for (final m in messages) {
+      if (m.pendingSubjectDraft != null &&
+          !knownSubjects.any((s) => s.id == m.pendingSubjectDraft!.id)) {
+        knownSubjects.add(m.pendingSubjectDraft!);
+      }
+    }
+
+    for (final msg in messages) {
+      final norm = _stripDiacritics(msg.content);
+      final prefs = _extractPeriodPreferences(norm);
+      if (msg.role == AiChatRole.user) {
+        final mentioned = _findMentionedSubject(
+          msg.content.toLowerCase(),
+          knownSubjects,
+        );
+        if (mentioned != null) {
+          activeSubjectId = mentioned.id;
+          activeSubjectName = mentioned.name;
+        }
+        if (norm.contains('cai thien ket qua') ||
+            norm.contains('yeu mon') ||
+            norm.contains('on thi') ||
+            norm.contains('danh them thoi gian')) {
+          goal = msg.content.trim();
+        }
+        if (prefs.preferredPeriod != null) {
+          preferredPeriod = prefs.preferredPeriod;
+          avoidedPeriods.remove(prefs.preferredPeriod);
+        }
+        for (final avoided in prefs.avoidedPeriods) {
+          avoidedPeriods.add(avoided);
+          if (preferredPeriod == avoided) {
+            preferredPeriod = null;
+          }
+        }
+      } else if (msg.role == AiChatRole.assistant) {
+        if (msg.pendingSubjectDraft != null) {
+          activeSubjectId = msg.pendingSubjectDraft!.id;
+          activeSubjectName = msg.pendingSubjectDraft!.name;
+        }
+        if (msg.proposal != null && msg.proposal!.proposedSessions.isNotEmpty) {
+          final firstSession = msg.proposal!.proposedSessions.first;
+          final sid = firstSession.session.subjectId;
+          final matched = knownSubjects.where((s) => s.id == sid).firstOrNull;
+          if (matched != null) {
+            activeSubjectId = matched.id;
+            activeSubjectName = matched.name;
+          }
+          activeTaskIds = msg.proposal!.proposedSessions
+              .map((p) => p.task.id)
+              .toSet()
+              .toList();
+        }
+      }
+    }
+
+    final hasPendingProposal = messages.any(
+      (m) => m.proposal != null && !m.isConfirmed && !m.isCancelled,
+    );
+
+    return AiConversationMemory(
+      activeSubjectId: activeSubjectId,
+      activeSubjectName: activeSubjectName,
+      activeTaskIds: activeTaskIds,
+      goal: goal,
+      preferredPeriod: preferredPeriod,
+      avoidedPeriods: avoidedPeriods.toList()..sort(),
+      hasPendingProposal: hasPendingProposal,
+      updatedAt: now ?? DateTime.now(),
+    );
+  }
+
+  /// Tạo bản tóm tắt hội thoại ngắn gọn để gửi kèm khi lịch sử vượt quá cửa sổ gần nhất.
+  String buildCompactConversationSummary({
+    required List<AiChatMessage> messages,
+    required AiConversationMemory memory,
+  }) {
+    final memSummary = memory.toPromptSummary();
+    final keepCount = AiAssistantConfig.recentTurnsToKeep;
+    final nonEmpty = messages
+        .where((m) => m.role != AiChatRole.system && m.content.trim().isNotEmpty)
+        .toList();
+    if (nonEmpty.length <= keepCount) {
+      return memSummary;
+    }
+    final older = nonEmpty.sublist(0, nonEmpty.length - keepCount);
+    final snippets = older.map((m) {
+      final who = m.role == AiChatRole.user ? 'U' : 'A';
+      final compact = m.content.replaceAll(RegExp(r'\s+'), ' ').trim();
+      final clipped =
+          compact.length > 60 ? '${compact.substring(0, 57)}...' : compact;
+      return '$who: $clipped';
+    }).toList();
+    final combined = [
+      if (memSummary.isNotEmpty) memSummary,
+      'Lượt trước: ${snippets.join(' | ')}',
+    ].join('\n');
+    return combined.length > 600 ? '${combined.substring(0, 597)}...' : combined;
+  }
+
   Future<AiChatMessage> sendMessage({
     required String userText,
     required List<AiChatMessage> history,
     required AiAssistantDataSnapshot data,
+    AiConversationMemory? memory,
+    String? conversationSummary,
     DateTime? now,
   }) async {
     final current = now ?? DateTime.now();
+    final effectiveMemory = extractMemoryFromConversation(
+      messages: history,
+      subjects: data.subjects,
+      existingMemory: memory ?? const AiConversationMemory(),
+      now: current,
+    );
     final validation = AiScopeAndTokenGuard.validateUserMessage(userText);
     if (!validation.isValid) {
       return _assistantMsg(
@@ -115,7 +240,7 @@ class ExamPilotAiAssistantService {
       );
     }
 
-    // 2. Check local rate limit & in-flight lock
+    // 2. Local rate limit & in-flight lock
     final rateCheck = _guard.tryAcquireLocalRateLimit(now: current);
     if (!rateCheck.allowed) {
       return _assistantMsg(
@@ -125,6 +250,7 @@ class ExamPilotAiAssistantService {
       );
     }
 
+    var consumedRemoteQuota = false;
     try {
       // 3. Check if replying to a pending clarification from assistant
       final lastAssistant = history
@@ -157,6 +283,7 @@ class ExamPilotAiAssistantService {
         trimmed,
         history: history,
         data: data,
+        memory: effectiveMemory,
         now: current,
       );
       if (planResult != null) return planResult;
@@ -166,21 +293,30 @@ class ExamPilotAiAssistantService {
         trimmed,
         history: history,
         data: data,
+        memory: effectiveMemory,
         now: current,
       );
       if (qaResult != null) return qaResult;
 
-      // 7. Remote Gemini fallback (only if configured and allowed)
-      if (allowRemoteAi && SupabaseConfig.isConfigured) {
-        return await _callRemoteAssistant(
+      // 7. Local Qwen3:1.7b via Ollama (no cloud LLM / no API key)
+      if (allowRemoteAi) {
+        consumedRemoteQuota = true;
+        final ollamaReply = await _callOllamaAssistant(
           userText: trimmed,
           history: history,
           data: data,
+          memory: effectiveMemory,
+          conversationSummary: conversationSummary,
           now: current,
         );
+        if (ollamaReply.isError) {
+          _guard.refundTimestamp(current);
+        }
+        return ollamaReply;
       }
 
-      // 8. Offline graceful fallback
+      // 8. Offline graceful fallback (0 remote calls)
+      _guard.refundTimestamp(current);
       return _assistantMsg(
         'Mình chưa nhận diện được rõ yêu cầu này ở chế độ offline. Bạn có thể hỏi cụ thể hơn về:\n'
         '• Công việc chưa xong / deadline gần nhất\n'
@@ -192,8 +328,74 @@ class ExamPilotAiAssistantService {
         suggestedReplies: AiAssistantConfig.quickSuggestions.take(3).toList(),
       );
     } finally {
+      if (!consumedRemoteQuota) {
+        // Các thao tác Q&A/lập lịch cục bộ không tiêu thụ quota AI từ xa
+        _guard.refundTimestamp(current);
+      }
       _guard.releaseInFlight();
     }
+  }
+
+  /// Luồng lập lịch dùng chung giữa màn hình Lịch thông minh và Chatbot AI:
+  /// luôn dùng `SmartSchedulingEngine` để tính slot thực tế, chỉ dùng Qwen (tùy chọn)
+  /// để giải thích/khuyên ôn tập ngắn gọn, không tự ghi vào SQLite.
+  Future<({SmartTimetableProposal proposal, String? aiAdvice})>
+      generateProposalWithAdvice({
+    required List<StudyTask> tasks,
+    required List<StudySession> studySessions,
+    required List<ClassSchedule> fixedSchedules,
+    required List<ClassScheduleOccurrence> occurrences,
+    required List<ScheduledStudySession> confirmedScheduledSessions,
+    required List<PersonalTimeBlock> personalTimeBlocks,
+    required SmartSchedulingConfig config,
+    DateTime? now,
+    bool includeAiAdvice = true,
+  }) async {
+    final proposal = _schedulingEngine.generateProposal(
+      tasks: tasks,
+      studySessions: studySessions,
+      fixedSchedules: fixedSchedules,
+      occurrences: occurrences,
+      confirmedScheduledSessions: confirmedScheduledSessions,
+      personalTimeBlocks: personalTimeBlocks,
+      config: config,
+      now: now,
+    );
+
+    if (!includeAiAdvice || proposal.proposedSessions.isEmpty) {
+      return (proposal: proposal, aiAdvice: null);
+    }
+
+    String? qwenAdvice;
+    try {
+      final taskSummary = tasks
+          .take(5)
+          .map((t) => '${t.subject}: ${t.title} (${t.estimatedMinutes}p)')
+          .join('; ');
+      final sessionSummary = proposal.proposedSessions
+          .take(5)
+          .map((s) => '${s.scheduledDate} ${s.startTime}-${s.endTime}')
+          .join(', ');
+      final chatRes = await _ollamaProvider
+          .sendChat(
+            systemPrompt: OllamaConfig.systemPrompt,
+            messages: [
+              {
+                'role': 'user',
+                'content':
+                    'SmartSchedulingEngine vừa tạo đề xuất ${proposal.proposedSessions.length} buổi học ($sessionSummary) cho các công việc: $taskSummary (chưa lưu, chờ xác nhận). Hãy giải thích ngắn gọn 1-2 câu lý do sắp xếp và lời khuyên ôn tập bằng tiếng Việt.',
+              },
+            ],
+          )
+          .timeout(const Duration(seconds: 6));
+      if (chatRes.ok && chatRes.content != null && chatRes.content!.isNotEmpty) {
+        qwenAdvice = chatRes.content;
+      }
+    } catch (_) {
+      // Nếu Ollama offline, vẫn giữ nguyên đề xuất SmartSchedulingEngine hoạt động độc lập
+    }
+
+    return (proposal: proposal, aiAdvice: qwenAdvice);
   }
 
   /// Regenerates a study plan proposal from the assistant screen with optional
@@ -232,11 +434,30 @@ class ExamPilotAiAssistantService {
     final isShortfall =
         config.requestedSessionCount != null &&
         proposal.proposedSessions.length < config.requestedSessionCount!;
-    final summary = proposal.proposedSessions.isEmpty
-        ? 'Không tìm được khung giờ trống phù hợp trong ${config.horizonDays} ngày tới theo cấu hình hiện tại.'
-        : isShortfall
-        ? 'Mình tìm được ${proposal.proposedSessions.length} khung giờ phù hợp trong thời gian hiện tại. Bạn có thể xem trước hoặc mở rộng thời gian học để mình xếp đủ ${config.requestedSessionCount} buổi nhé.'
-        : 'Mình đã tạo đề xuất ${proposal.proposedSessions.length} buổi học (${proposal.totalAllocatedMinutes} phút). Bạn hãy xem trước, chỉnh sửa nếu cần rồi bấm **Xác nhận lưu lịch** nhé.';
+    String summary;
+    if (proposal.proposedSessions.isEmpty) {
+      final conflictDetails = proposal.unscheduledTasks.take(3).map((u) {
+        final dl = u.task.deadline != null
+            ? ' (hạn ${_fmtYmdHm(u.task.deadline!)})'
+            : '';
+        return '• **${u.task.title}**$dl: ${u.reason}';
+      }).join('\n');
+      summary = conflictDetails.isNotEmpty
+          ? 'Không thể xếp lịch phù hợp trong ${config.horizonDays} ngày tới vì xung đột thời gian / deadline:\n$conflictDetails\n\n'
+              'Mình **không tự ý thay đổi deadline** của công việc. Bạn có thể chọn:\n'
+              '1. Gia hạn deadline của công việc sang thời điểm muộn hơn.\n'
+              '2. Giữ nguyên deadline và mở thêm khung giờ học khác (Sáng/Chiều) để kịp tiến độ.'
+          : 'Không tìm được khung giờ trống phù hợp trong ${config.horizonDays} ngày tới theo cấu hình hiện tại.';
+    } else if (isShortfall) {
+      final unscheduledNote = proposal.unscheduledTasks.isNotEmpty
+          ? '\n\n⚠️ Lưu ý tiến độ: ${proposal.unscheduledTasks.first.reason}'
+          : '';
+      summary =
+          'Mình tìm được ${proposal.proposedSessions.length} khung giờ phù hợp trong thời gian hiện tại (đề xuất tạm, chưa lưu vào lịch). Bạn có thể xem trước hoặc mở rộng thời gian học để mình xếp đủ ${config.requestedSessionCount} buổi nhé.$unscheduledNote';
+    } else {
+      summary =
+          'Mình đã tạo đề xuất ${proposal.proposedSessions.length} buổi học (${proposal.totalAllocatedMinutes} phút, chưa lưu vào lịch). Bạn hãy xem trước, chỉnh sửa thêm nếu cần rồi bấm **Xác nhận lưu lịch** nhé.';
+    }
 
     return AiChatMessage(
       id: _newId('plan', current),
@@ -258,6 +479,7 @@ class ExamPilotAiAssistantService {
     String text, {
     List<AiChatMessage> history = const [],
     required AiAssistantDataSnapshot data,
+    AiConversationMemory? memory,
     required DateTime now,
   }) {
     final lower = text.toLowerCase();
@@ -562,15 +784,23 @@ class ExamPilotAiAssistantService {
 
     final date = _parseDateFromText(lower, now);
     final range = _parseTimeRange(text);
+    final norm = _stripDiacritics(lower);
     if (range == null &&
-        _matchesAny(_stripDiacritics(lower), [
+        (_matchesAny(norm, [
           'chuyen nhung buoi',
           'chuyen cac buoi',
           'doi lich',
           'doi cac buoi',
           'sang tuan sau',
           'tuan sau',
-        ])) {
+        ]) ||
+            (_extractPeriodPreferences(norm).avoidedPeriods.isNotEmpty &&
+                _tryParseExplicitDate(lower, now) == null &&
+                !norm.contains('hom nay') &&
+                !norm.contains('ngay mai') &&
+                !norm.contains('ngay mot') &&
+                !RegExp(r'\bthu\s*[2-7]\b').hasMatch(norm) &&
+                !norm.contains('chu nhat')))) {
       return null;
     }
     final title = _extractBusyTitle(text);
@@ -714,10 +944,12 @@ class ExamPilotAiAssistantService {
     String text, {
     List<AiChatMessage> history = const [],
     required AiAssistantDataSnapshot data,
+    AiConversationMemory? memory,
     required DateTime now,
   }) {
     final lower = text.toLowerCase();
     final norm = _replaceVietnameseNumberWords(_stripDiacritics(lower));
+    final extractedPrefs = _extractPeriodPreferences(norm);
     final isPlanIntent = _matchesAny(norm, [
       'lap ke hoach',
       'tao ke hoach',
@@ -731,6 +963,8 @@ class ExamPilotAiAssistantService {
       'cai thien ket qua',
       'cai thien hoc tap',
       'chi ranh',
+      'thuong ranh',
+      'ranh vao buoi',
       'tang thoi gian',
       'tang them thoi gian',
       'dang yeu mon',
@@ -769,9 +1003,15 @@ class ExamPilotAiAssistantService {
       'ranh, xep lich',
       'vai buoi',
       'hoc bu',
+      'kip deadline',
+      'khong kip deadline',
     ]) ||
+        extractedPrefs.preferredPeriod != null ||
+        extractedPrefs.avoidedPeriods.isNotEmpty ||
         RegExp(r'(?:them|bot|giam)\s+(?:\d+\s*)?buoi').hasMatch(norm) ||
-        RegExp(r'\d+\s*buoi').hasMatch(norm);
+        RegExp(r'\d+\s*buoi').hasMatch(norm) ||
+        (norm.contains('danh them thoi gian') &&
+            _findMentionedSubject(lower, data.subjects) != null);
     if (!isPlanIntent) return null;
 
     if (norm.contains('tap trung vao mon khac') ||
@@ -839,10 +1079,32 @@ class ExamPilotAiAssistantService {
       horizonDays = 2;
     }
 
+    int? dailyTargetMinutes;
+    final perDayMatch = RegExp(
+      r'moi\s+ngay\s+(\d+(?:[.,]\d+)?)\s*(tieng|gio|h|phut)\b',
+    ).firstMatch(norm);
+    if (perDayMatch != null) {
+      final rawNum = double.tryParse(perDayMatch.group(1)!.replaceAll(',', '.'));
+      final unit = perDayMatch.group(2)!;
+      if (rawNum != null && rawNum > 0) {
+        dailyTargetMinutes = unit == 'phut'
+            ? rawNum.round()
+            : (rawNum * 60).round();
+      }
+    }
+
     int? requestedMinutes;
-    final minMatch = RegExp(r'(\d+)\s*phut').firstMatch(norm);
-    if (minMatch != null) {
+    final minMatch = RegExp(r'(\d+)\s*phut\b').firstMatch(norm);
+    final hourMatch = RegExp(r'(\d+(?:[.,]\d+)?)\s*(?:tieng|gio)\b').firstMatch(norm);
+    if (dailyTargetMinutes != null) {
+      requestedMinutes = dailyTargetMinutes * horizonDays;
+    } else if (minMatch != null) {
       requestedMinutes = int.tryParse(minMatch.group(1)!);
+    } else if (hourMatch != null) {
+      final rawHours = double.tryParse(hourMatch.group(1)!.replaceAll(',', '.'));
+      if (rawHours != null && rawHours > 0) {
+        requestedMinutes = (rawHours * 60).round();
+      }
     }
 
     int? requestedSessions;
@@ -887,14 +1149,19 @@ class ExamPilotAiAssistantService {
       }
     }
 
+    final hasAnaphoricRef = norm.contains('mon do') ||
+        norm.contains('mon nay') ||
+        norm.contains('buoi do') ||
+        norm.contains('buoi nay') ||
+        norm.contains('cac buoi nay') ||
+        norm.contains('nhung buoi con lai') ||
+        norm.contains('lich tren') ||
+        norm.contains('lich nay') ||
+        RegExp(r'\b(?:cho|ve|on|hoc|tang|giam)\s+no\b').hasMatch(norm);
+
     Subject? matchedSubject = _findMentionedSubject(lower, allKnownSubjects);
     if (matchedSubject == null &&
-        (norm.contains('mon do') ||
-            norm.contains('mon nay') ||
-            norm.contains('cac buoi nay') ||
-            norm.contains('nhung buoi con lai') ||
-            norm.contains('lich tren') ||
-            norm.contains('lich nay') ||
+        (hasAnaphoricRef ||
             norm.contains('lam lai') ||
             norm.contains('nhieu hon') ||
             norm.contains('tuan toi') ||
@@ -904,6 +1171,17 @@ class ExamPilotAiAssistantService {
             addSessionMatch != null ||
             removeSessionMatch != null)) {
       matchedSubject = _findSubjectFromHistory(history, allKnownSubjects);
+      if (matchedSubject == null && memory?.activeSubjectId != null) {
+        matchedSubject = allKnownSubjects
+            .where((s) => s.id == memory!.activeSubjectId)
+            .firstOrNull;
+      }
+      if (matchedSubject == null && memory?.activeSubjectName != null) {
+        final memKey = normalizeSubjectKey(memory!.activeSubjectName!);
+        matchedSubject = allKnownSubjects
+            .where((s) => normalizeSubjectKey(s.name) == memKey)
+            .firstOrNull;
+      }
     }
 
     Subject? pendingSubjectDraft;
@@ -919,9 +1197,9 @@ class ExamPilotAiAssistantService {
           description: '',
         );
         matchedSubject = pendingSubjectDraft;
-      } else if (lower.contains('môn đó') || lower.contains('môn này')) {
+      } else if (hasAnaphoricRef && lastActiveProposal == null) {
         return _assistantMsg(
-          'Bạn muốn lập kế hoạch cho môn học nào ạ? Hãy nêu tên môn học (ví dụ: "Ôn môn Kỹ thuật lập trình 5 buổi trước ngày 09/12") để mình tạo môn và xếp lịch giúp bạn nhé.',
+          'Bạn đang muốn nhắc đến môn học hoặc buổi học nào ạ? Hãy nêu tên môn cụ thể (ví dụ: "Ôn môn Cơ sở dữ liệu") để mình hỗ trợ chính xác nhé.',
           now: now,
           intent: AiAssistantIntent.clarify,
         );
@@ -931,6 +1209,29 @@ class ExamPilotAiAssistantService {
       pendingSubjectDraft = matchedSubject;
     }
 
+    final confirmedByTask = <String, int>{};
+    for (final ss in data.confirmedSessions) {
+      if (ss.taskId != null && ss.status.isActive) {
+        confirmedByTask[ss.taskId!] =
+            (confirmedByTask[ss.taskId!] ?? 0) + ss.durationMinutes;
+      }
+    }
+
+    bool isTaskSchedulable(StudyTask t) {
+      if (!t.isActive || t.hasScheduledTime || t.estimatedMinutes <= 0) {
+        return false;
+      }
+      if (t.deadline != null && !t.deadline!.toLocal().isAfter(now)) {
+        return false;
+      }
+      final rem = SmartSchedulingEngine.calculateRemainingMinutes(
+        t,
+        data.studySessions,
+      );
+      final alreadyConfirmed = confirmedByTask[t.id] ?? 0;
+      return rem - alreadyConfirmed > 0;
+    }
+
     var candidateTasks = data.tasks.where((t) {
       if (!t.isActive) return false;
       if (matchedSubject != null) {
@@ -938,6 +1239,13 @@ class ExamPilotAiAssistantService {
       }
       return true;
     }).toList();
+
+    final hasAnySchedulableExisting = candidateTasks.any(isTaskSchedulable);
+    if (matchedSubject != null && !hasAnySchedulableExisting) {
+      // Nếu môn đã có task nhưng tất cả đều đã xếp lịch/hoàn thành/quá hạn,
+      // tạo draft task mới cho yêu cầu lập kế hoạch mới thay vì trả về 0 buổi.
+      candidateTasks = [];
+    }
 
     StudyTask? pendingTaskDraft;
     if (candidateTasks.isEmpty && matchedSubject != null) {
@@ -961,6 +1269,7 @@ class ExamPilotAiAssistantService {
       }
 
       if (existingDraftTask != null &&
+          requestedMinutes == null &&
           (parsedDeadline == null || existingDraftTask.deadline == parsedDeadline)) {
         pendingTaskDraft = existingDraftTask;
       } else {
@@ -972,7 +1281,7 @@ class ExamPilotAiAssistantService {
           subjectId: matchedSubject.id,
           subject: matchedSubject.name,
           deadline: parsedDeadline,
-          estimatedMinutes: defaultMinutes.clamp(30, 600),
+          estimatedMinutes: defaultMinutes.clamp(30, 1800),
           priority: (lower.contains('gấp') || lower.contains('quan trọng'))
               ? TaskPriority.high
               : TaskPriority.medium,
@@ -990,78 +1299,59 @@ class ExamPilotAiAssistantService {
       );
     }
 
-    // Apply conversational period constraints ("tránh buổi ...", "vào buổi tối"/"tối nay"/"chiều 2/12")
-    var availability = data.studyAvailability;
-    final wantsEvening = norm.contains('vao buoi toi') ||
-        norm.contains('sang toi') ||
-        norm.contains('toi nay') ||
-        (norm.contains('chi ranh') && norm.contains('buoi toi')) ||
-        RegExp(r'\b(?:buoi\s+)?toi\s+\d{1,2}[/\-]\d{1,2}').hasMatch(norm);
-    final wantsMorning = norm.contains('vao buoi sang') ||
-        norm.contains('sang sang') ||
-        norm.contains('sang nay') ||
-        (norm.contains('chi ranh') && norm.contains('buoi sang')) ||
-        RegExp(r'\b(?:buoi\s+)?sang\s+\d{1,2}[/\-]\d{1,2}').hasMatch(norm);
-    final wantsAfternoon = norm.contains('vao buoi chieu') ||
-        norm.contains('sang chieu') ||
-        norm.contains('chieu nay') ||
-        (norm.contains('chi ranh') && norm.contains('buoi chieu')) ||
-        RegExp(r'\b(?:buoi\s+)?chieu\s+\d{1,2}[/\-]\d{1,2}').hasMatch(norm);
+    if (!candidateTasks.any(isTaskSchedulable)) {
+      return _assistantMsg(
+        'Các công việc hiện có đều đã được xếp lịch hoặc đã hoàn thành đủ thời lượng dự kiến. '
+        'Nếu bạn muốn ôn thêm một môn cụ thể, hãy nhắn tên môn (ví dụ: "Lập kế hoạch ôn Cơ sở dữ liệu 3 ngày, mỗi ngày 2 tiếng") nhé.',
+        now: now,
+        intent: AiAssistantIntent.clarify,
+      );
+    }
 
-    final inheritedPeriod = (!wantsEvening && !wantsMorning && !wantsAfternoon)
-        ? _inferPeriodFromHistory(history)
-        : null;
+    // Apply conversational & remembered period constraints uniformly
+    final effectivePreferredPeriod = extractedPrefs.preferredPeriod ??
+        (extractedPrefs.avoidedPeriods.isEmpty
+            ? (_inferPeriodFromHistory(history) ?? memory?.preferredPeriod)
+            : null);
+    final effectiveAvoidedPeriods = <String>{
+      ...?memory?.avoidedPeriods,
+      ...extractedPrefs.avoidedPeriods,
+    };
+    if (effectivePreferredPeriod != null) {
+      effectiveAvoidedPeriods.remove(effectivePreferredPeriod);
+    }
 
-    if (wantsEvening || inheritedPeriod == 'evening') {
-      if (!availability.evening.enabled) {
+    final constrained = _applyPeriodConstraints(
+      data.studyAvailability,
+      preferredPeriod: effectivePreferredPeriod,
+      avoidedPeriods: effectiveAvoidedPeriods,
+    );
+    if (constrained.disabledWarning != null) {
+      return _assistantMsg(constrained.disabledWarning!, now: now);
+    }
+    final availability = constrained.config!;
+
+    // Kiểm tra khả năng kịp deadline khi người dùng hỏi ("Nếu không kịp deadline thì báo tôi")
+    if ((norm.contains('kip deadline') || norm.contains('khong kip')) &&
+        lastPendingMessage?.proposal != null) {
+      final p = lastPendingMessage!.proposal!;
+      if (p.hasUnscheduled || p.proposedSessions.isEmpty) {
+        final issues = p.unscheduledTasks.map((u) {
+          final dl = u.task.deadline != null
+              ? ' (hạn ${_fmtYmdHm(u.task.deadline!)})'
+              : '';
+          return '• **${u.task.title}**$dl: ${u.reason}';
+        }).join('\n');
         return _assistantMsg(
-          'Khung **Buổi tối** hiện đang tắt trong Cài đặt Thời gian học linh hoạt. Bạn hãy bật lại khung Buổi tối trong tab Cá nhân hoặc chọn khung Sáng/Chiều để mình xếp lịch nhé.',
+          '⚠️ Có nguy cơ **không kịp deadline** với khung giờ hiện tại:\n'
+          '${issues.isNotEmpty ? issues : 'Không đủ khung giờ trống trước hạn chót.'}\n\n'
+          'Bạn có thể gia hạn deadline của công việc hoặc mở thêm khung giờ học khác để mình xếp bù nhé (mình không tự ý thay đổi deadline).',
           now: now,
         );
       }
-      availability = availability.copyWith(
-        morning: availability.morning.copyWith(enabled: false),
-        afternoon: availability.afternoon.copyWith(enabled: false),
-        evening: availability.evening.copyWith(enabled: true),
-      );
-    } else if (wantsMorning || inheritedPeriod == 'morning') {
-      if (!availability.morning.enabled) {
-        return _assistantMsg(
-          'Khung **Buổi sáng** hiện đang tắt trong Cài đặt Thời gian học linh hoạt. Bạn hãy bật lại khung Buổi sáng trong tab Cá nhân hoặc chọn khung Chiều/Tối để mình xếp lịch nhé.',
-          now: now,
-        );
-      }
-      availability = availability.copyWith(
-        morning: availability.morning.copyWith(enabled: true),
-        afternoon: availability.afternoon.copyWith(enabled: false),
-        evening: availability.evening.copyWith(enabled: false),
-      );
-    } else if (wantsAfternoon || inheritedPeriod == 'afternoon') {
-      if (!availability.afternoon.enabled) {
-        return _assistantMsg(
-          'Khung **Buổi chiều** hiện đang tắt trong Cài đặt Thời gian học linh hoạt. Bạn hãy bật lại khung Buổi chiều trong tab Cá nhân hoặc chọn khung Sáng/Tối để mình xếp lịch nhé.',
-          now: now,
-        );
-      }
-      availability = availability.copyWith(
-        morning: availability.morning.copyWith(enabled: false),
-        afternoon: availability.afternoon.copyWith(enabled: true),
-        evening: availability.evening.copyWith(enabled: false),
-      );
-    }
-    if (norm.contains('tranh buoi sang') || norm.contains('khong hoc sang')) {
-      availability = availability.copyWith(
-        morning: availability.morning.copyWith(enabled: false),
-      );
-    }
-    if (norm.contains('tranh buoi chieu') || norm.contains('khong hoc chieu')) {
-      availability = availability.copyWith(
-        afternoon: availability.afternoon.copyWith(enabled: false),
-      );
-    }
-    if (norm.contains('tranh buoi toi') || norm.contains('khong hoc toi')) {
-      availability = availability.copyWith(
-        evening: availability.evening.copyWith(enabled: false),
+      return _assistantMsg(
+        '✅ Với đề xuất hiện tại (${p.proposedSessions.length} buổi, ${p.totalAllocatedMinutes} phút), toàn bộ các buổi học đều nằm trước deadline của công việc.',
+        now: now,
       );
     }
 
@@ -1087,10 +1377,12 @@ class ExamPilotAiAssistantService {
       }
     }
 
-    int preferredSession = requestedMinutes != null
-        ? requestedMinutes.clamp(30, 90)
-        : 60;
-    int maxSession = requestedMinutes != null ? preferredSession : 90;
+    int preferredSession = dailyTargetMinutes != null
+        ? dailyTargetMinutes.clamp(30, 90)
+        : (requestedMinutes != null ? requestedMinutes.clamp(30, 90) : 60);
+    int maxSession = dailyTargetMinutes != null
+        ? dailyTargetMinutes.clamp(60, 180)
+        : (requestedMinutes != null ? preferredSession : 90);
 
     if (requestedSessions != null && requestedMinutes == null) {
       final totalRemaining = candidateTasks.fold<int>(
@@ -1108,13 +1400,29 @@ class ExamPilotAiAssistantService {
       }
     }
 
-    final config = availability.toSchedulingConfig(
+    final baseConfig = availability.toSchedulingConfig(
       horizonDays: horizonDays,
       preferredSessionMinutes: preferredSession,
       maxSessionMinutes: maxSession,
       requestedSessionCount: requestedSessions,
       startOffsetDays: startOffsetDays,
     );
+    final config = dailyTargetMinutes != null &&
+            dailyTargetMinutes > baseConfig.maxDailyStudyMinutes
+        ? SmartSchedulingConfig(
+            horizonDays: baseConfig.horizonDays,
+            minSessionMinutes: baseConfig.minSessionMinutes,
+            preferredSessionMinutes: baseConfig.preferredSessionMinutes,
+            maxSessionMinutes: baseConfig.maxSessionMinutes,
+            breakGapMinutes: baseConfig.breakGapMinutes,
+            maxDailyStudyMinutes: dailyTargetMinutes.clamp(30, 480),
+            studyWindows: baseConfig.studyWindows,
+            allowedWeekdays: baseConfig.allowedWeekdays,
+            leadTimeMinutes: baseConfig.leadTimeMinutes,
+            requestedSessionCount: baseConfig.requestedSessionCount,
+            startOffsetDays: baseConfig.startOffsetDays,
+          )
+        : baseConfig;
     final intro = (norm.contains('dang yeu') || norm.contains('yeu mon')) &&
             matchedSubject != null
         ? 'Mình đã ghi nhận bạn đang yếu môn **${matchedSubject.name}** và ưu tiên xếp lịch tập trung cho môn này (không làm thay đổi các công việc hay lịch đã xác nhận khác):'
@@ -1163,8 +1471,85 @@ class ExamPilotAiAssistantService {
     final isIncreaseDuration =
         norm.contains('tang thoi gian') || norm.contains('tang them thoi gian');
 
-    if (!isAddRequest && !isMoveNextWeek && !isIncreaseDuration) {
+    final isSwitchingSubject = matchedSubject != null &&
+        !existingSessions.any((p) => p.session.subjectId == matchedSubject.id);
+    if (isSwitchingSubject) {
       return null;
+    }
+
+    final prefs = _extractPeriodPreferences(norm);
+    final isMovePeriod = (prefs.preferredPeriod != null ||
+            prefs.avoidedPeriods.isNotEmpty) &&
+        (norm.contains('chuyen') ||
+            norm.contains('doi') ||
+            norm.contains('sang ')) &&
+        !isAddRequest &&
+        !isMoveNextWeek;
+
+    if (!isAddRequest &&
+        !isMoveNextWeek &&
+        !isIncreaseDuration &&
+        !isMovePeriod) {
+      return null;
+    }
+
+    // 0. Chuyển các buổi trong proposal hiện tại sang khung giờ mới (sáng/chiều/tối)
+    if (isMovePeriod) {
+      final targetTasks = existingSessions.map((p) => p.task).toSet().toList();
+      final totalTargetMinutes = existingSessions.fold<int>(
+        0,
+        (sum, p) => sum + p.durationMinutes,
+      );
+      final avgSession = (totalTargetMinutes ~/ existingSessions.length)
+          .clamp(30, 90);
+      final adjustedProposal = _schedulingEngine.generateProposal(
+        tasks: targetTasks,
+        studySessions: data.studySessions,
+        fixedSchedules: data.schedules,
+        occurrences: data.occurrences,
+        confirmedScheduledSessions: data.confirmedSessions,
+        personalTimeBlocks: data.personalTimeBlocks,
+        config: availability.toSchedulingConfig(
+          horizonDays: horizonDays,
+          preferredSessionMinutes: avgSession,
+          maxSessionMinutes: avgSession,
+          requestedSessionCount: existingSessions.length,
+          startOffsetDays: startOffsetDays,
+        ),
+        now: now,
+      );
+      if (adjustedProposal.proposedSessions.isEmpty) {
+        final conflictDetails = adjustedProposal.unscheduledTasks.take(3).map((u) {
+          final dl = u.task.deadline != null
+              ? ' (hạn ${_fmtYmdHm(u.task.deadline!)})'
+              : '';
+          return '• **${u.task.title}**$dl: ${u.reason}';
+        }).join('\n');
+        return AiChatMessage(
+          id: _newId('plan', now),
+          role: AiChatRole.assistant,
+          content:
+              'Không thể chuyển đề xuất hiện tại sang khung giờ mới vì xung đột thời gian / deadline:\n'
+              '${conflictDetails.isNotEmpty ? conflictDetails : 'Không còn khung giờ trống phù hợp.'}\n\n'
+              'Mình vẫn **giữ nguyên đề xuất cũ** để bạn xem xét, hoặc bạn có thể gia hạn deadline / chọn khung giờ khác.',
+          createdAt: now,
+          intent: AiAssistantIntent.adjustStudyPlan,
+          proposal: existingProposal,
+          pendingSubjectDraft: preservedSubjectDraft,
+          pendingTaskDraft: preservedTaskDraft,
+        );
+      }
+      return AiChatMessage(
+        id: _newId('plan', now),
+        role: AiChatRole.assistant,
+        content:
+            'Mình đã chuyển ${adjustedProposal.proposedSessions.length} buổi học trong đề xuất sang khung giờ mới (${adjustedProposal.totalAllocatedMinutes} phút, chưa lưu vào lịch). Hãy kiểm tra và bấm **Xác nhận lưu lịch** nếu phù hợp nhé.',
+        createdAt: now,
+        intent: AiAssistantIntent.adjustStudyPlan,
+        proposal: adjustedProposal,
+        pendingSubjectDraft: preservedSubjectDraft,
+        pendingTaskDraft: preservedTaskDraft,
+      );
     }
 
     // 1. Thêm buổi vào proposal hiện tại (giữ nguyên các buổi đã đề xuất)
@@ -1524,31 +1909,24 @@ class ExamPilotAiAssistantService {
   }
 
   // ---------------------------------------------------------------------------
-  // Remote Gemini Edge Function Call (when online & configured)
+  // Local Qwen3:1.7b via Ollama (Wi-Fi LAN)
   // ---------------------------------------------------------------------------
 
-  Future<AiChatMessage> _callRemoteAssistant({
+  Future<AiChatMessage> _callOllamaAssistant({
     required String userText,
     required List<AiChatMessage> history,
     required AiAssistantDataSnapshot data,
+    AiConversationMemory? memory,
+    String? conversationSummary,
     required DateTime now,
   }) async {
-    String installationId;
-    try {
-      installationId = await _deviceIdentityService.getInstallationId();
-    } catch (_) {
-      installationId = 'local_device_fallback';
-    }
-    final requestId =
-        'ai_chat_${now.microsecondsSinceEpoch}_${userText.hashCode.abs()}';
-
     final subjectMap = {for (final s in data.subjects) s.id: s.name};
     final compactContext = {
       'today': _fmtYmd(now),
       'subjects': data.subjects.map((s) => s.name).take(15).toList(),
       'unfinishedTasks': data.tasks
           .where((t) => t.isActive)
-          .take(12)
+          .take(10)
           .map(
             (t) => {
               'title': t.title,
@@ -1562,7 +1940,7 @@ class ExamPilotAiAssistantService {
       'streak': data.studyStreak.currentStreak,
       'studyAvailability': data.studyAvailability.toMap(),
       'personalTimeBlocks': data.personalTimeBlocks
-          .take(10)
+          .take(8)
           .map(
             (b) => {
               'title': b.title,
@@ -1572,207 +1950,171 @@ class ExamPilotAiAssistantService {
             },
           )
           .toList(),
+      if (memory != null) 'conversationMemory': memory.toJson(),
+      if (history.any(
+        (m) => m.proposal != null && !m.isConfirmed && !m.isCancelled,
+      ))
+        'pendingProposal': history
+            .lastWhere(
+              (m) => m.proposal != null && !m.isConfirmed && !m.isCancelled,
+            )
+            .proposal!
+            .proposedSessions
+            .take(8)
+            .map(
+              (p) => {
+                'subject': p.task.subject,
+                'task': p.task.title,
+                'date': p.scheduledDate,
+                'start': p.startTime,
+                'end': p.endTime,
+              },
+            )
+            .toList(),
     };
 
-    final trimmedHistory = AiScopeAndTokenGuard.trimAndSummarizeHistory(history);
+    final trimmedHistory = AiScopeAndTokenGuard.trimAndSummarizeHistory(
+      history,
+      conversationSummary: conversationSummary,
+      memorySummary: memory?.toPromptSummary(),
+    );
 
-    final payload = jsonEncode({
-      'feature': 'ai_assistant',
-      'requestId': requestId,
-      'installationId': installationId,
-      'message': userText,
-      'history': trimmedHistory,
-      'context': compactContext,
-    });
+    final ollamaMessages = <Map<String, String>>[
+      {
+        'role': 'user',
+        'content':
+            'Dữ liệu học tập hiện tại của người dùng (JSON, chỉ dùng để tham khảo, chưa tự động lưu): ${jsonEncode(compactContext)}',
+      },
+      ...trimmedHistory,
+      {'role': 'user', 'content': userText},
+    ];
 
-    if (AiScopeAndTokenGuard.estimateTokens(payload) >
-        AiAssistantConfig.maxInputTokens) {
+    final result = await _ollamaProvider.sendChat(
+      systemPrompt: OllamaConfig.systemPrompt,
+      messages: ollamaMessages,
+    );
+
+    if (!result.ok || result.content == null || result.content!.isEmpty) {
       return _assistantMsg(
-        'Ngữ cảnh hội thoại quá lớn (vượt ${AiAssistantConfig.maxInputTokens} tokens). Vui lòng xóa bớt hội thoại cũ hoặc đặt câu hỏi ngắn hơn.',
+        result.errorMessage ??
+            'Không thể kết nối tới Qwen (${OllamaConfig.model}) qua Ollama. Hãy đảm bảo máy tính Windows và Ollama đang chạy trên cùng Wi-Fi.',
         now: now,
         isError: true,
       );
     }
 
-    try {
-      final headers = <String, String>{
-        'Content-Type': 'application/json',
-        if (SupabaseConfig.hasAnonKey) ...{
-          'apikey': SupabaseConfig.anonKey,
-          'Authorization': 'Bearer ${SupabaseConfig.anonKey}',
-        },
-      };
-      final response = await _httpClient
-          .post(
-            Uri.parse(SupabaseConfig.analyzeTimetableFunctionUrl),
-            headers: headers,
-            body: payload,
-          )
-          .timeout(AiAssistantConfig.requestTimeout);
-
-      final decoded = jsonDecode(response.body) as Map<String, dynamic>;
-      if (response.statusCode != 200 || decoded['success'] != true) {
-        final errorCode = decoded['errorCode']?.toString() ?? '';
-        final serverMsg = decoded['error']?.toString();
-        final friendly = _mapRemoteErrorMessage(
-          errorCode: errorCode,
-          statusCode: response.statusCode,
-          serverMessage: serverMsg,
-        );
-        return _assistantMsg(
-          friendly,
-          now: now,
-          isError: true,
-        );
-      }
-
-      final outOfScope = decoded['outOfScope'] == true;
-      final reply =
-          decoded['reply']?.toString() ?? 'Mình đã xử lý yêu cầu của bạn.';
-
-      final busyDraftRaw = decoded['busyBlockDraft'];
-      if (busyDraftRaw is Map<String, dynamic> &&
-          busyDraftRaw['date'] != null &&
-          (busyDraftRaw['startTime']?.toString().isNotEmpty ?? false) &&
-          (busyDraftRaw['endTime']?.toString().isNotEmpty ?? false)) {
-        return _buildBusyBlockDraftMessage(
-          title: busyDraftRaw['title']?.toString() ?? 'Việc cá nhân',
-          date: busyDraftRaw['date'].toString(),
-          startTime: busyDraftRaw['startTime'].toString(),
-          endTime: busyDraftRaw['endTime'].toString(),
-          data: data,
-          now: now,
-        );
-      }
-
-      final planReqRaw = decoded['schedulePlanRequest'];
-      if (planReqRaw is Map<String, dynamic> &&
-          (decoded['intent'] == 'create_study_plan' ||
-              decoded['intent'] == 'adjust_study_plan')) {
-        final horizon =
-            ((planReqRaw['horizonDays'] as num?)?.toInt() ?? 7).clamp(1, 30);
-        final reqSessions =
-            (planReqRaw['requestedSessions'] as num?)?.toInt();
-        final startOffset =
-            ((planReqRaw['startOffsetDays'] as num?)?.toInt() ?? 0)
-                .clamp(0, 30);
-        final prefMin =
-            ((planReqRaw['preferredSessionMinutes'] as num?)?.toInt() ?? 60)
-                .clamp(30, 90);
-        final focusNames = (planReqRaw['focusSubjectNames'] as List? ?? [])
-            .map((e) => e.toString().trim())
-            .where((e) => e.isNotEmpty)
-            .toList();
-        final focusKeys = focusNames.map(normalizeSubjectKey).toSet();
-        final matchedSubjects = data.subjects
-            .where((s) => focusKeys.contains(normalizeSubjectKey(s.name)))
-            .toList();
-        final focusSubjectIds = matchedSubjects.map((s) => s.id).toSet();
-
-        Subject? remoteSubjectDraft;
-        StudyTask? remoteTaskDraft;
-        if (focusNames.isNotEmpty && matchedSubjects.isEmpty) {
-          remoteSubjectDraft = Subject(
-            id: _newId('subj', now),
-            name: _formatSubjectDisplayName(focusNames.first),
-            description: '',
-          );
-          focusSubjectIds.add(remoteSubjectDraft.id);
-        }
-
-        var candidateTasks = data.tasks.where((t) {
-          if (!t.isActive) return false;
-          if (focusSubjectIds.isNotEmpty) {
-            return focusSubjectIds.contains(t.subjectId);
-          }
-          return true;
-        }).toList();
-
-        if (candidateTasks.isEmpty &&
-            (remoteSubjectDraft != null || matchedSubjects.isNotEmpty)) {
-          final targetSubj = remoteSubjectDraft ?? matchedSubjects.first;
-          remoteTaskDraft = StudyTask(
-            id: _newId('task', now),
-            title: 'Ôn tập môn ${targetSubj.name}',
-            subjectId: targetSubj.id,
-            subject: targetSubj.name,
-            estimatedMinutes: ((reqSessions ?? 3) * prefMin).clamp(30, 600),
-            priority: TaskPriority.medium,
-            status: TaskStatus.todo,
-          );
-          candidateTasks = [remoteTaskDraft];
-        }
-
-        if (candidateTasks.isNotEmpty) {
-          return buildRegeneratedProposalMessage(
-            data: data,
-            customConfig: data.studyAvailability.toSchedulingConfig(
-              horizonDays: horizon,
-              preferredSessionMinutes: prefMin,
-              maxSessionMinutes: reqSessions != null ? prefMin : 90,
-              requestedSessionCount: reqSessions,
-              startOffsetDays: startOffset,
-            ),
-            customTasks: candidateTasks,
-            pendingSubjectDraft: remoteSubjectDraft,
-            pendingTaskDraft: remoteTaskDraft,
-            now: now,
-            introText: reply,
-          );
-        }
-      }
-
-      return AiChatMessage(
-        id: _newId('ai', now),
-        role: AiChatRole.assistant,
-        content: reply,
-        createdAt: now,
-        intent: outOfScope
-            ? AiAssistantIntent.outOfScope
-            : AiAssistantIntent.studyQa,
-        isOutOfScope: outOfScope,
-      );
-    } on TimeoutException {
-      return _assistantMsg(
-        'Kết nối tới máy chủ AI quá thời gian chờ (${AiAssistantConfig.requestTimeout.inSeconds}s). Vui lòng kiểm tra mạng hoặc dùng các tính năng tra cứu & Smart Timetable offline.',
-        now: now,
-        isError: true,
-      );
-    } catch (_) {
-      return _assistantMsg(
-        'Hiện không có kết nối mạng hoặc dịch vụ AI tạm thời không khả dụng. Các câu hỏi dữ liệu cá nhân và Smart Timetable offline vẫn hoạt động bình thường.',
-        now: now,
-        isError: true,
-      );
-    }
+    return AiChatMessage(
+      id: _newId('ai', now),
+      role: AiChatRole.assistant,
+      content: result.content!,
+      createdAt: now,
+      intent: AiAssistantIntent.studyQa,
+    );
   }
 
-  String _mapRemoteErrorMessage({
-    required String errorCode,
-    required int statusCode,
-    String? serverMessage,
-  }) {
-    switch (errorCode) {
-      case 'TIMEOUT':
-        return 'Trợ lý AI phản hồi quá thời gian chờ từ máy chủ. Vui lòng thử lại sau ít phút.';
-      case 'UPSTREAM_UNAVAILABLE':
-        return 'Dịch vụ AI tạm thời quá tải. Vui lòng thử lại sau ít phút.';
-      case 'RATE_LIMITED':
-      case 'DAILY_LIMIT_REACHED':
-      case 'GLOBAL_LIMIT_REACHED':
-        return 'Bạn đã đạt giới hạn lượt gửi AI. Các tính năng dữ liệu cục bộ vẫn hoạt động bình thường.';
-      case 'INVALID_MODEL':
-        return 'Cấu hình model AI hiện không khả dụng. Vui lòng thử lại sau.';
-      case 'INVALID_RESPONSE':
-        return 'Phản hồi từ trợ lý AI không đúng định dạng. Vui lòng thử lại.';
-      case 'INTERNAL_ERROR':
-        return 'Máy chủ AI gặp sự cố xử lý tạm thời. Vui lòng thử lại sau.';
-      default:
-        if (serverMessage != null && serverMessage.trim().isNotEmpty) {
-          return serverMessage.trim();
-        }
-        return 'Không thể kết nối trợ lý AI (HTTP $statusCode).';
+  /// Trích xuất khung giờ ưu tiên và khung giờ cần tránh từ câu nói tiếng Việt đã chuẩn hóa.
+  static ({String? preferredPeriod, Set<String> avoidedPeriods})
+      _extractPeriodPreferences(String norm) {
+    final avoided = <String>{};
+    final avoidMatches = RegExp(
+      r'\b(?:tranh|khong hoc duoc|khong the hoc|khong hoc|khong ranh)\s+(?:vao\s+)?(?:buoi\s+)?(sang|chieu|toi)\b',
+    ).allMatches(norm);
+    for (final m in avoidMatches) {
+      final p = m.group(1);
+      if (p == 'sang') avoided.add('morning');
+      if (p == 'chieu') avoided.add('afternoon');
+      if (p == 'toi') avoided.add('evening');
     }
+
+    String? preferred;
+    // Bỏ phần câu phủ định trước khi tìm khung giờ ưu tiên để tránh bắt nhầm
+    final positiveNorm = norm.replaceAll(
+      RegExp(
+        r'\b(?:tranh|khong hoc duoc|khong the hoc|khong hoc|khong ranh)\s+(?:vao\s+)?(?:buoi\s+)?(?:sang|chieu|toi)\b',
+      ),
+      ' ',
+    );
+    final prefMatch = RegExp(
+      r'(?:\b(?:vao\s+)?buoi\s+(sang|chieu|toi)\b|\b(sang|chieu|toi)\s+(?:nay|mai|\d{1,2}[/\-]\d{1,2})\b|\b(?:muon hoc|hoc|on|sang)\s+(sang|chieu|toi)\b)',
+    ).firstMatch(positiveNorm);
+    if (prefMatch != null) {
+      final token =
+          prefMatch.group(1) ?? prefMatch.group(2) ?? prefMatch.group(3);
+      if (token == 'sang' && !avoided.contains('morning')) preferred = 'morning';
+      if (token == 'chieu' && !avoided.contains('afternoon')) {
+        preferred = 'afternoon';
+      }
+      if (token == 'toi' && !avoided.contains('evening')) preferred = 'evening';
+    }
+
+    return (preferredPeriod: preferred, avoidedPeriods: avoided);
+  }
+
+  /// Áp dụng khung giờ ưu tiên / tránh vào `StudyAvailabilityConfig`.
+  static ({StudyAvailabilityConfig? config, String? disabledWarning})
+      _applyPeriodConstraints(
+    StudyAvailabilityConfig base, {
+    String? preferredPeriod,
+    Set<String> avoidedPeriods = const {},
+  }) {
+    var availability = base;
+    if (preferredPeriod == 'evening') {
+      if (!availability.evening.enabled) {
+        return (
+          config: null,
+          disabledWarning:
+              'Khung **Buổi tối** hiện đang tắt trong Cài đặt Thời gian học linh hoạt. Bạn hãy bật lại khung Buổi tối trong tab Cá nhân hoặc chọn khung Sáng/Chiều để mình xếp lịch nhé.',
+        );
+      }
+      availability = availability.copyWith(
+        morning: availability.morning.copyWith(enabled: false),
+        afternoon: availability.afternoon.copyWith(enabled: false),
+        evening: availability.evening.copyWith(enabled: true),
+      );
+    } else if (preferredPeriod == 'morning') {
+      if (!availability.morning.enabled) {
+        return (
+          config: null,
+          disabledWarning:
+              'Khung **Buổi sáng** hiện đang tắt trong Cài đặt Thời gian học linh hoạt. Bạn hãy bật lại khung Buổi sáng trong tab Cá nhân hoặc chọn khung Chiều/Tối để mình xếp lịch nhé.',
+        );
+      }
+      availability = availability.copyWith(
+        morning: availability.morning.copyWith(enabled: true),
+        afternoon: availability.afternoon.copyWith(enabled: false),
+        evening: availability.evening.copyWith(enabled: false),
+      );
+    } else if (preferredPeriod == 'afternoon') {
+      if (!availability.afternoon.enabled) {
+        return (
+          config: null,
+          disabledWarning:
+              'Khung **Buổi chiều** hiện đang tắt trong Cài đặt Thời gian học linh hoạt. Bạn hãy bật lại khung Buổi chiều trong tab Cá nhân hoặc chọn khung Sáng/Tối để mình xếp lịch nhé.',
+        );
+      }
+      availability = availability.copyWith(
+        morning: availability.morning.copyWith(enabled: false),
+        afternoon: availability.afternoon.copyWith(enabled: true),
+        evening: availability.evening.copyWith(enabled: false),
+      );
+    }
+
+    if (avoidedPeriods.contains('morning')) {
+      availability = availability.copyWith(
+        morning: availability.morning.copyWith(enabled: false),
+      );
+    }
+    if (avoidedPeriods.contains('afternoon')) {
+      availability = availability.copyWith(
+        afternoon: availability.afternoon.copyWith(enabled: false),
+      );
+    }
+    if (avoidedPeriods.contains('evening')) {
+      availability = availability.copyWith(
+        evening: availability.evening.copyWith(enabled: false),
+      );
+    }
+    return (config: availability, disabledWarning: null);
   }
 
   static String? _inferPeriodFromHistory(List<AiChatMessage> history) {
@@ -1780,20 +2122,9 @@ class ExamPilotAiAssistantService {
       final msg = history[i];
       if (msg.role != AiChatRole.user) continue;
       final n = _stripDiacritics(msg.content);
-      if (n.contains('chi ranh') && n.contains('buoi toi') ||
-          n.contains('vao buoi toi') ||
-          n.contains('sang toi')) {
-        return 'evening';
-      }
-      if (n.contains('chi ranh') && n.contains('buoi sang') ||
-          n.contains('vao buoi sang') ||
-          n.contains('sang sang')) {
-        return 'morning';
-      }
-      if (n.contains('chi ranh') && n.contains('buoi chieu') ||
-          n.contains('vao buoi chieu') ||
-          n.contains('sang chieu')) {
-        return 'afternoon';
+      final prefs = _extractPeriodPreferences(n);
+      if (prefs.preferredPeriod != null) {
+        return prefs.preferredPeriod;
       }
     }
     return null;

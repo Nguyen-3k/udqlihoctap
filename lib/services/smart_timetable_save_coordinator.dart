@@ -1,3 +1,6 @@
+import 'dart:convert';
+
+import 'package:flutter/foundation.dart';
 import 'package:sqflite/sqflite.dart';
 
 import '../database/database_helper.dart';
@@ -64,6 +67,12 @@ class SmartTimetableSaveCoordinator {
 
   bool _isConfirming = false;
   bool get isConfirming => _isConfirming;
+  final Set<String> _confirmedProposalIds = <String>{};
+
+  bool isProposalConfirmed(String? proposalId) =>
+      proposalId != null &&
+      proposalId.isNotEmpty &&
+      _confirmedProposalIds.contains(proposalId);
 
   SmartTimetableSaveCoordinator({
     required this.repository,
@@ -79,6 +88,7 @@ class SmartTimetableSaveCoordinator {
     bool replaceExistingSmartPlanned = false,
     Subject? newSubject,
     StudyTask? newTask,
+    String? proposalId,
   }) async {
     if (_isConfirming) {
       return const SmartTimetableConfirmResult(
@@ -86,6 +96,21 @@ class SmartTimetableSaveCoordinator {
         savedCount: 0,
         message: 'Đang xử lý lưu kế hoạch, vui lòng đợi...',
         blockingReasons: ['Đang có thao tác lưu đang chạy.'],
+      );
+    }
+
+    if (proposalId != null &&
+        proposalId.isNotEmpty &&
+        (_confirmedProposalIds.contains(proposalId) ||
+            await _isProposalConfirmedInPersistence(proposalId))) {
+      _confirmedProposalIds.add(proposalId);
+      debugPrint(
+        '[SmartTimetableSave] Idempotent skip: proposalId=$proposalId already confirmed.',
+      );
+      return const SmartTimetableConfirmResult(
+        succeeded: true,
+        savedCount: 0,
+        message: 'Kế hoạch này đã được xác nhận lưu trước đó.',
       );
     }
 
@@ -99,11 +124,34 @@ class SmartTimetableSaveCoordinator {
     }
 
     _isConfirming = true;
+    debugPrint(
+      '[SmartTimetableSave] Start commit: proposalId=${proposalId ?? "none"}, '
+      'sessions=${selectedProposals.length}, replaceOld=$replaceExistingSmartPlanned',
+    );
     try {
       final nowLocal = (now ?? DateTime.now()).toLocal();
 
       // 1. Tải lại toàn bộ dữ liệu nền mới nhất
       final fresh = await loadFreshContext();
+
+      // 1b. Kiểm tra idempotency sau restart: nếu toàn bộ session trong proposal đã tồn tại
+      // nguyên vẹn trong SQLite (`scheduled_sessions`) thì không chèn trùng.
+      if (proposalId != null &&
+          proposalId.isNotEmpty &&
+          _allSessionsAlreadyPersisted(
+            selectedProposals,
+            fresh.confirmedSessions,
+          )) {
+        _confirmedProposalIds.add(proposalId);
+        debugPrint(
+          '[SmartTimetableSave] Post-restart idempotent skip: all ${selectedProposals.length} sessions of proposalId=$proposalId already exist in SQLite.',
+        );
+        return const SmartTimetableConfirmResult(
+          succeeded: true,
+          savedCount: 0,
+          message: 'Kế hoạch này đã được xác nhận lưu trước đó.',
+        );
+      }
 
       // Chuẩn hóa và chống tạo trùng Subject / Task nếu đi kèm bản nháp mới từ AI Assistant
       Subject? subjectToInsert = newSubject;
@@ -269,19 +317,38 @@ class SmartTimetableSaveCoordinator {
         );
       }
 
-      // Chống trùng ID với các buổi đã tồn tại
+      // Chống trùng ID và trùng (taskId, date, startTime, endTime) trong batch & với dữ liệu đã lưu
       final existingIds = activeBackgroundSessions.map((e) => e.id).toSet();
+      final existingSlotKeys = activeBackgroundSessions
+          .map(
+            (e) =>
+                '${e.taskId ?? ""}|${e.scheduledDate}|${e.startTime}|${e.endTime}',
+          )
+          .toSet();
       final seenBatchIds = <String>{};
+      final seenBatchSlotKeys = <String>{};
       for (final item in effectiveProposals) {
-        if (existingIds.contains(item.session.id) ||
-            !seenBatchIds.add(item.session.id)) {
+        final s = item.session;
+        if (existingIds.contains(s.id) || !seenBatchIds.add(s.id)) {
           blockingReasons.add(
-            'Phát hiện mã buổi học bị trùng (${item.session.id}).',
+            'Phát hiện mã buổi học bị trùng (${s.id}).',
+          );
+        }
+        final slotKey =
+            '${s.taskId ?? ""}|${s.scheduledDate}|${s.startTime}|${s.endTime}';
+        if (existingSlotKeys.contains(slotKey) ||
+            !seenBatchSlotKeys.add(slotKey)) {
+          blockingReasons.add(
+            'Buổi "${item.task.title}" (${s.scheduledDate} ${s.startTime}-${s.endTime}) bị trùng với lịch đã có.',
           );
         }
       }
 
       if (blockingReasons.isNotEmpty) {
+        debugPrint(
+          '[SmartTimetableSave] Validation failed: proposalId=${proposalId ?? "none"}, '
+          'reasons=${blockingReasons.length}',
+        );
         return SmartTimetableConfirmResult(
           succeeded: false,
           savedCount: 0,
@@ -290,14 +357,22 @@ class SmartTimetableSaveCoordinator {
         );
       }
 
-      // 4. Lưu toàn bộ Subject mới (nếu có), Task mới (nếu có) và các buổi học trong một transaction duy nhất
+      // 4. Lưu toàn bộ Subject mới (nếu có), Task mới (nếu có), xóa buổi cũ nếu thay thế,
+      // và lưu các buổi học mới trong một transaction duy nhất
       final sessionsToSave = effectiveProposals.map((e) => e.session).toList();
       if ((subjectToInsert != null || taskToInsert != null) &&
           !repository.isWebPreview &&
-          repository.dbHelper != null &&
-          !(replaceExistingSmartPlanned && idsToReplace.isNotEmpty)) {
+          repository.dbHelper != null) {
         final db = await repository.dbHelper!.database;
         await db.transaction((txn) async {
+          if (replaceExistingSmartPlanned && idsToReplace.isNotEmpty) {
+            final placeholders = List.filled(idsToReplace.length, '?').join(',');
+            await txn.delete(
+              DatabaseHelper.tableScheduledSessions,
+              where: '${DatabaseHelper.columnScheduledSessionId} IN ($placeholders)',
+              whereArgs: idsToReplace.toList(),
+            );
+          }
           if (subjectToInsert != null) {
             await txn.insert(
               DatabaseHelper.tableSubjects,
@@ -364,6 +439,26 @@ class SmartTimetableSaveCoordinator {
         }
       }
 
+      // 5. Đọc lại từ repository để xác minh dữ liệu thực sự đã được lưu
+      final persisted = await repository.getAllSessions();
+      final persistedIds = persisted.map((e) => e.id).toSet();
+      final verifiedCount = sessionsToSave
+          .where((s) => persistedIds.contains(s.id))
+          .length;
+      if (verifiedCount != sessionsToSave.length) {
+        throw StateError(
+          'Xác minh sau khi lưu thất bại: chỉ tìm thấy $verifiedCount/${sessionsToSave.length} buổi học trong cơ sở dữ liệu.',
+        );
+      }
+
+      if (proposalId != null && proposalId.isNotEmpty) {
+        _confirmedProposalIds.add(proposalId);
+      }
+      debugPrint(
+        '[SmartTimetableSave] Commit verified: proposalId=${proposalId ?? "none"}, '
+        'saved=$verifiedCount/${sessionsToSave.length}',
+      );
+
       return SmartTimetableConfirmResult(
         succeeded: true,
         savedCount: sessionsToSave.length,
@@ -371,6 +466,9 @@ class SmartTimetableSaveCoordinator {
             'Đã lưu ${sessionsToSave.length} buổi học thông minh vào lịch cá nhân.',
       );
     } catch (e) {
+      debugPrint(
+        '[SmartTimetableSave] Commit failed: proposalId=${proposalId ?? "none"}, error=$e',
+      );
       return SmartTimetableConfirmResult(
         succeeded: false,
         savedCount: 0,
@@ -380,5 +478,60 @@ class SmartTimetableSaveCoordinator {
     } finally {
       _isConfirming = false;
     }
+  }
+
+  Future<bool> _isProposalConfirmedInPersistence(String proposalId) async {
+    if (repository.isWebPreview || repository.dbHelper == null) {
+      return false;
+    }
+    try {
+      final db = await repository.dbHelper!.database;
+      if (!db.isOpen) return false;
+      final tables = await db.rawQuery(
+        "SELECT name FROM sqlite_master WHERE type='table' AND name=?",
+        [DatabaseHelper.tableAiMessages],
+      );
+      if (tables.isEmpty) return false;
+
+      final rows = await db.query(
+        DatabaseHelper.tableAiMessages,
+        columns: ['payload_json'],
+        where: 'payload_json LIKE ?',
+        whereArgs: ['%"proposalId":"$proposalId"%'],
+      );
+      for (final row in rows) {
+        final raw = row['payload_json']?.toString();
+        if (raw == null || raw.isEmpty) continue;
+        final decoded = jsonDecode(raw);
+        if (decoded is Map &&
+            decoded['isConfirmed'] == true &&
+            decoded['proposal'] is Map &&
+            decoded['proposal']['proposalId']?.toString() == proposalId) {
+          return true;
+        }
+      }
+    } catch (e) {
+      debugPrint('[SmartTimetableSave] Persistence check skipped: $e');
+    }
+    return false;
+  }
+
+  bool _allSessionsAlreadyPersisted(
+    List<ProposedStudySession> proposals,
+    List<ScheduledStudySession> confirmedSessions,
+  ) {
+    if (proposals.isEmpty || confirmedSessions.isEmpty) return false;
+    final byId = {for (final s in confirmedSessions) s.id: s};
+    for (final p in proposals) {
+      final existing = byId[p.session.id];
+      if (existing == null ||
+          existing.status == ScheduledStudySessionStatus.cancelled ||
+          existing.scheduledDate != p.session.scheduledDate ||
+          existing.startTime != p.session.startTime ||
+          existing.endTime != p.session.endTime) {
+        return false;
+      }
+    }
+    return true;
   }
 }

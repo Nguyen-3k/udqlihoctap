@@ -803,12 +803,14 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
     bool replaceExistingSmartPlanned, {
     Subject? newSubject,
     StudyTask? newTask,
+    String? proposalId,
   }) async {
     final result = await _smartTimetableSaveCoordinator.confirmAndSave(
       selectedProposals: sessions,
       replaceExistingSmartPlanned: replaceExistingSmartPlanned,
       newSubject: newSubject,
       newTask: newTask,
+      proposalId: proposalId,
       loadFreshContext: () async {
         final freshTasks = await _taskRepository.getAllTasks();
         final freshSchedules = await _scheduleRepository.getAllSchedules();
@@ -942,25 +944,30 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
     );
   }
 
+  AiAssistantDataSnapshot _buildAiDataSnapshot() {
+    return AiAssistantDataSnapshot(
+      tasks: _tasks,
+      subjects: _subjects,
+      schedules: _schedules,
+      occurrences: _occurrences,
+      confirmedSessions: _scheduledSessions,
+      studySessions: _sessions,
+      activities: _activities,
+      userProfile: _userProfile,
+      studyStreak: StudyStreak.fromSessions(_sessions),
+      studyAvailability: _studyAvailabilityConfig,
+      personalTimeBlocks: _personalTimeBlocks,
+    );
+  }
+
   void _openAiAssistant() {
     Navigator.of(context).push(
       MaterialPageRoute(
         builder: (ctx) => AiAssistantScreen(
-          dataSnapshot: AiAssistantDataSnapshot(
-            tasks: _tasks,
-            subjects: _subjects,
-            schedules: _schedules,
-            occurrences: _occurrences,
-            confirmedSessions: _scheduledSessions,
-            studySessions: _sessions,
-            activities: _activities,
-            userProfile: _userProfile,
-            studyStreak: StudyStreak.fromSessions(_sessions),
-            studyAvailability: _studyAvailabilityConfig,
-            personalTimeBlocks: _personalTimeBlocks,
-          ),
+          dataSnapshot: _buildAiDataSnapshot(),
           onConfirmSmartTimetable: _handleConfirmSmartTimetable,
           onConfirmSmartTimetableWithDrafts: _handleConfirmSmartTimetable,
+          onRefreshDataSnapshot: () async => _buildAiDataSnapshot(),
           onConfirmAddTimeBlock: _handleAddPersonalTimeBlock,
         ),
       ),

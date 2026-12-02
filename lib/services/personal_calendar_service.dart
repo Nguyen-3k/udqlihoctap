@@ -1,6 +1,8 @@
 import '../models/class_schedule.dart';
 import '../models/class_schedule_occurrence.dart';
+import '../models/scheduled_study_session.dart';
 import '../models/study_task.dart';
+import '../models/subject.dart';
 import 'class_schedule_resolver.dart';
 
 /// Phân loại sự kiện hiển thị trên Lịch cá nhân trung tâm
@@ -138,6 +140,8 @@ class PersonalCalendarService {
     required List<ClassSchedule> fixedSchedules,
     required List<ClassScheduleOccurrence> occurrences,
     required List<StudyTask> tasks,
+    List<ScheduledStudySession> scheduledSessions = const [],
+    List<Subject> subjects = const [],
     bool showClassSchedules = true,
     bool showTasks = true,
     bool showDeadlines = true,
@@ -261,6 +265,42 @@ class PersonalCalendarService {
       }
     }
 
+    // 2c. Buổi học thông minh đã xác nhận (`scheduled_sessions`)
+    if (showTasks && scheduledSessions.isNotEmpty) {
+      final taskById = {for (final t in tasks) t.id: t};
+      final subjectById = {for (final s in subjects) s.id: s};
+      final seenSessionIds = <String>{};
+      for (final ss in scheduledSessions) {
+        if (!seenSessionIds.add(ss.id) ||
+            ss.status == ScheduledStudySessionStatus.cancelled ||
+            ss.scheduledDate != dateKey ||
+            !matchesSubject(ss.subjectId)) {
+          continue;
+        }
+        final linkedTask = ss.taskId != null ? taskById[ss.taskId!] : null;
+        final linkedSubject = subjectById[ss.subjectId];
+        final subjName = linkedSubject?.name ?? linkedTask?.subject ?? 'Tự học';
+        final title = linkedTask?.title ?? 'Ôn tập $subjName';
+        events.add(
+          CalendarEvent(
+            id: ss.id,
+            type: CalendarEventType.studyTask,
+            title: title,
+            subjectId: ss.subjectId,
+            subjectName: subjName,
+            date: normalizedDate,
+            startTime: ss.startTime,
+            endTime: ss.endTime,
+            isAllDay: false,
+            isCompleted: ss.status == ScheduledStudySessionStatus.completed,
+            isOverdue: ss.status == ScheduledStudySessionStatus.missed,
+            notes: 'Lịch học thông minh (${ss.durationMinutes} phút)',
+            originalItem: ss,
+          ),
+        );
+      }
+    }
+
     // Sắp xếp: Cả ngày (Deadlines) lên đầu, sau đó theo startMinutes
     events.sort((a, b) {
       if (a.isAllDay && !b.isAllDay) return -1;
@@ -278,6 +318,8 @@ class PersonalCalendarService {
     required List<ClassSchedule> fixedSchedules,
     required List<ClassScheduleOccurrence> occurrences,
     required List<StudyTask> tasks,
+    List<ScheduledStudySession> scheduledSessions = const [],
+    List<Subject> subjects = const [],
     bool showClassSchedules = true,
     bool showTasks = true,
     bool showDeadlines = true,
@@ -293,6 +335,8 @@ class PersonalCalendarService {
         fixedSchedules: fixedSchedules,
         occurrences: occurrences,
         tasks: tasks,
+        scheduledSessions: scheduledSessions,
+        subjects: subjects,
         showClassSchedules: showClassSchedules,
         showTasks: showTasks,
         showDeadlines: showDeadlines,
@@ -312,6 +356,8 @@ class PersonalCalendarService {
     required List<ClassSchedule> fixedSchedules,
     required List<ClassScheduleOccurrence> occurrences,
     required List<StudyTask> tasks,
+    List<ScheduledStudySession> scheduledSessions = const [],
+    List<Subject> subjects = const [],
     bool showClassSchedules = true,
     bool showTasks = true,
     bool showDeadlines = true,
@@ -333,6 +379,8 @@ class PersonalCalendarService {
         fixedSchedules: fixedSchedules,
         occurrences: occurrences,
         tasks: tasks,
+        scheduledSessions: scheduledSessions,
+        subjects: subjects,
         showClassSchedules: showClassSchedules,
         showTasks: showTasks,
         showDeadlines: showDeadlines,

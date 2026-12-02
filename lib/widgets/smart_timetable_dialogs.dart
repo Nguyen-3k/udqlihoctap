@@ -285,6 +285,7 @@ class SmartTimetablePreviewDialog extends StatefulWidget {
     bool replaceExistingSmartPlanned,
   ) onConfirm;
   final DateTime? Function()? nowProvider;
+  final String? aiAdvice;
 
   const SmartTimetablePreviewDialog({
     super.key,
@@ -300,6 +301,7 @@ class SmartTimetablePreviewDialog extends StatefulWidget {
     this.engine = const SmartSchedulingEngine(),
     this.conflictService = const ScheduleConflictService(),
     this.nowProvider,
+    this.aiAdvice,
   });
 
   @override
@@ -611,6 +613,37 @@ class _SmartTimetablePreviewDialogState
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
+              if (widget.aiAdvice != null && widget.aiAdvice!.trim().isNotEmpty) ...[
+                Container(
+                  width: double.infinity,
+                  margin: const EdgeInsets.only(bottom: 10),
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    color: AppColors.primary.withValues(alpha: 0.08),
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(
+                      color: AppColors.primary.withValues(alpha: 0.25),
+                    ),
+                  ),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Icon(
+                        Icons.auto_awesome_rounded,
+                        size: 16,
+                        color: AppColors.primary,
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          widget.aiAdvice!.trim(),
+                          style: const TextStyle(fontSize: 12),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
               // Tổng quan đề xuất
               Container(
                 width: double.infinity,

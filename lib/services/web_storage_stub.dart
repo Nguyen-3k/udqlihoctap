@@ -113,3 +113,24 @@ class WebPinStorage {
     _inMemorySecurity.clear();
   }
 }
+
+/// Triển khai lưu trữ hội thoại AI Assistant dự phòng khi không chạy trên Web (Unit Test / Mock).
+class WebAiChatStorage {
+  static List<Map<String, dynamic>> _inMemoryConversations = [];
+
+  static List<Map<String, dynamic>> loadConversations() {
+    return _inMemoryConversations
+        .map((c) => Map<String, dynamic>.from(c))
+        .toList();
+  }
+
+  static void saveConversations(List<Map<String, dynamic>> conversations) {
+    _inMemoryConversations = conversations
+        .map((c) => Map<String, dynamic>.from(c))
+        .toList();
+  }
+
+  static void clear() {
+    _inMemoryConversations.clear();
+  }
+}

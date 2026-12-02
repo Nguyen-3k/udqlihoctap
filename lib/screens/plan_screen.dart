@@ -11,7 +11,6 @@ import '../models/subject.dart';
 import '../models/task_status.dart';
 import '../services/personal_calendar_service.dart';
 import '../services/scheduled_session_progress_service.dart';
-import '../services/smart_scheduling_engine.dart';
 import '../services/smart_timetable_save_coordinator.dart';
 import '../theme/app_colors.dart';
 import '../widgets/schedule_form_dialog.dart';
@@ -22,6 +21,8 @@ import '../widgets/timetable_import_dialog.dart';
 import '../widgets/image_timetable_import_dialog.dart';
 import '../widgets/image_exam_import_dialog.dart';
 import '../widgets/ai_exam_plan_dialog.dart';
+import '../services/ai/exam_pilot_ai_assistant_service.dart';
+import '../services/ai/ollama_chat_provider.dart';
 import '../services/ai/timetable_ai_service.dart';
 
 /// Tab chế độ hiển thị trong màn hình Kế hoạch: Lịch cá nhân, Công việc hoặc Lịch học tuần
@@ -111,6 +112,7 @@ class PlanScreen extends StatefulWidget {
   final List<PersonalTimeBlock>? personalTimeBlocks;
   final VoidCallback? onOpenAiAssistant;
   final DateTime? Function()? nowProvider;
+  final OllamaChatProvider? ollamaProvider;
 
   const PlanScreen({
     super.key,
@@ -144,6 +146,7 @@ class PlanScreen extends StatefulWidget {
     this.personalTimeBlocks,
     this.onOpenAiAssistant,
     this.nowProvider,
+    this.ollamaProvider,
   });
 
   @override
@@ -174,6 +177,8 @@ class _PlanScreenState extends State<PlanScreen> {
   // Lọc theo trạng thái: null = Tất cả, hoặc TaskStatus cụ thể
   TaskStatus? _filterStatus;
 
+  bool _isOpeningSmartPlan = false;
+
   // Lọc theo môn học: null = Tất cả môn, hoặc subjectId cụ thể
   String? _filterSubjectId;
 
@@ -195,76 +200,88 @@ class _PlanScreenState extends State<PlanScreen> {
   }
 
   Future<void> _openSmartTimetableFlow() async {
-    final availability = widget.studyAvailabilityConfig;
-    final setupResult = await showDialog<SmartTimetableSetupResult>(
-      context: context,
-      builder: (ctx) => SmartTimetableSetupDialog(
-        candidateTasks: widget.tasks,
-        initialMaxDailyMinutes:
-            availability?.maxDailyStudyMinutes ?? widget.dailyStudyLimitMinutes,
-      ),
-    );
-    if (setupResult == null || !mounted) return;
-
-    final effectiveConfig = availability == null
-        ? setupResult.config
-        : SmartSchedulingConfig(
-            horizonDays: setupResult.config.horizonDays,
-            maxDailyStudyMinutes: setupResult.config.maxDailyStudyMinutes,
-            preferredSessionMinutes:
-                setupResult.config.preferredSessionMinutes,
-            minSessionMinutes: setupResult.config.minSessionMinutes,
-            maxSessionMinutes: setupResult.config.maxSessionMinutes,
-            breakGapMinutes: availability.breakGapMinutes,
-            studyWindows: availability.toActiveStudyWindows(),
-            allowedWeekdays: availability.allowedWeekdays,
-          );
-
-    const engine = SmartSchedulingEngine();
-    final proposal = engine.generateProposal(
-      tasks: setupResult.selectedTasks,
-      studySessions: widget.sessions ?? const [],
-      fixedSchedules: widget.schedules ?? const [],
-      occurrences: widget.occurrences ?? const [],
-      confirmedScheduledSessions: widget.scheduledSessions ?? const [],
-      personalTimeBlocks: widget.personalTimeBlocks ?? const [],
-      config: effectiveConfig,
-      now: widget.nowProvider?.call(),
-    );
-
-    final confirmResult = await showDialog<SmartTimetableConfirmResult>(
-      context: context,
-      barrierDismissible: false,
-      builder: (ctx) => SmartTimetablePreviewDialog(
-        initialProposal: proposal,
-        config: effectiveConfig,
-        selectedTasks: setupResult.selectedTasks,
-        fixedSchedules: widget.schedules ?? const [],
-        occurrences: widget.occurrences ?? const [],
-        allTasks: widget.tasks,
-        confirmedSessions: widget.scheduledSessions ?? const [],
-        studySessions: widget.sessions ?? const [],
-        nowProvider: widget.nowProvider,
-        onConfirm: (sessions, replaceOld) async {
-          if (widget.onConfirmSmartTimetable != null) {
-            return await widget.onConfirmSmartTimetable!(sessions, replaceOld);
-          }
-          return const SmartTimetableConfirmResult(
-            succeeded: false,
-            savedCount: 0,
-            message: 'Chưa kết nối bộ lưu trữ Lịch thông minh.',
-          );
-        },
-      ),
-    );
-
-    if (confirmResult != null && confirmResult.succeeded && mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(confirmResult.message),
-          behavior: SnackBarBehavior.floating,
+    if (_isOpeningSmartPlan) return;
+    _isOpeningSmartPlan = true;
+    try {
+      final availability = widget.studyAvailabilityConfig;
+      final setupResult = await showDialog<SmartTimetableSetupResult>(
+        context: context,
+        builder: (ctx) => SmartTimetableSetupDialog(
+          candidateTasks: widget.tasks,
+          initialMaxDailyMinutes:
+              availability?.maxDailyStudyMinutes ?? widget.dailyStudyLimitMinutes,
         ),
       );
+      if (setupResult == null || !mounted) return;
+
+      final effectiveConfig = availability == null
+          ? setupResult.config
+          : SmartSchedulingConfig(
+              horizonDays: setupResult.config.horizonDays,
+              maxDailyStudyMinutes: setupResult.config.maxDailyStudyMinutes,
+              preferredSessionMinutes:
+                  setupResult.config.preferredSessionMinutes,
+              minSessionMinutes: setupResult.config.minSessionMinutes,
+              maxSessionMinutes: setupResult.config.maxSessionMinutes,
+              breakGapMinutes: availability.breakGapMinutes,
+              studyWindows: availability.toActiveStudyWindows(),
+              allowedWeekdays: availability.allowedWeekdays,
+            );
+
+      final plannerService = ExamPilotAiAssistantService(
+        ollamaProvider: widget.ollamaProvider ?? OllamaChatProvider(),
+      );
+      final planned = await plannerService.generateProposalWithAdvice(
+        tasks: setupResult.selectedTasks,
+        studySessions: widget.sessions ?? const [],
+        fixedSchedules: widget.schedules ?? const [],
+        occurrences: widget.occurrences ?? const [],
+        confirmedScheduledSessions: widget.scheduledSessions ?? const [],
+        personalTimeBlocks: widget.personalTimeBlocks ?? const [],
+        config: effectiveConfig,
+        now: widget.nowProvider?.call(),
+      );
+      final proposal = planned.proposal;
+      final qwenAdvice = planned.aiAdvice;
+      if (!mounted) return;
+
+      final confirmResult = await showDialog<SmartTimetableConfirmResult>(
+        context: context,
+        barrierDismissible: false,
+        builder: (ctx) => SmartTimetablePreviewDialog(
+          initialProposal: proposal,
+          config: effectiveConfig,
+          selectedTasks: setupResult.selectedTasks,
+          fixedSchedules: widget.schedules ?? const [],
+          occurrences: widget.occurrences ?? const [],
+          allTasks: widget.tasks,
+          confirmedSessions: widget.scheduledSessions ?? const [],
+          studySessions: widget.sessions ?? const [],
+          nowProvider: widget.nowProvider,
+          aiAdvice: qwenAdvice,
+          onConfirm: (sessions, replaceOld) async {
+            if (widget.onConfirmSmartTimetable != null) {
+              return await widget.onConfirmSmartTimetable!(sessions, replaceOld);
+            }
+            return const SmartTimetableConfirmResult(
+              succeeded: false,
+              savedCount: 0,
+              message: 'Chưa kết nối bộ lưu trữ Lịch thông minh.',
+            );
+          },
+        ),
+      );
+
+      if (confirmResult != null && confirmResult.succeeded && mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(confirmResult.message),
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+      }
+    } finally {
+      _isOpeningSmartPlan = false;
     }
   }
 
@@ -2579,7 +2596,12 @@ class _PlanScreenState extends State<PlanScreen> {
   }
 
   Widget _buildStudyTaskCard(BuildContext context, CalendarEvent event) {
-    final task = event.originalItem as StudyTask?;
+    final task = event.originalItem is StudyTask
+        ? event.originalItem as StudyTask
+        : null;
+    final scheduledSession = event.originalItem is ScheduledStudySession
+        ? event.originalItem as ScheduledStudySession
+        : null;
     return Card(
       elevation: 0,
       margin: const EdgeInsets.only(bottom: 8),
@@ -2591,22 +2613,40 @@ class _PlanScreenState extends State<PlanScreen> {
       child: InkWell(
         borderRadius: BorderRadius.circular(12),
         onTap: () {
-          if (task != null) widget.onTapTask(task);
+          if (task != null) {
+            widget.onTapTask(task);
+          } else if (scheduledSession != null) {
+            widget.onStartStudyFromScheduled?.call(scheduledSession);
+          }
         },
         child: Padding(
           padding: const EdgeInsets.all(12),
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Checkbox(
-                value: event.isCompleted,
-                onChanged: (val) {
-                  if (task != null) widget.onToggleComplete(task);
-                },
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(4),
+              if (scheduledSession != null)
+                Padding(
+                  padding: const EdgeInsets.only(top: 2, right: 6),
+                  child: Icon(
+                    event.isCompleted
+                        ? Icons.check_circle_rounded
+                        : Icons.auto_awesome_rounded,
+                    color: event.isCompleted
+                        ? AppColors.success
+                        : AppColors.primary,
+                    size: 20,
+                  ),
+                )
+              else
+                Checkbox(
+                  value: event.isCompleted,
+                  onChanged: (val) {
+                    if (task != null) widget.onToggleComplete(task);
+                  },
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(4),
+                  ),
                 ),
-              ),
               const SizedBox(width: 6),
               Expanded(
                 child: Column(
@@ -2797,6 +2837,8 @@ class _PlanScreenState extends State<PlanScreen> {
           fixedSchedules: widget.schedules ?? const [],
           occurrences: widget.occurrences ?? const [],
           tasks: widget.tasks,
+          scheduledSessions: widget.scheduledSessions ?? const [],
+          subjects: widget.subjects ?? const [],
           showClassSchedules: _showClassSchedules,
           showTasks: _showTasks,
           showDeadlines: _showDeadlines,
@@ -2839,7 +2881,7 @@ class _PlanScreenState extends State<PlanScreen> {
                 ),
                 child: Row(
                   children: [
-                    Flexible(
+                    Expanded(
                       child: Text(
                         '$dayWeekdayText, $dayDateText',
                         style: TextStyle(
@@ -2847,28 +2889,33 @@ class _PlanScreenState extends State<PlanScreen> {
                           fontWeight: FontWeight.w600,
                           color: context.textSecondaryColor,
                         ),
+                        maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                       ),
                     ),
                     const SizedBox(width: 6),
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 6,
-                        vertical: 2,
-                      ),
-                      decoration: BoxDecoration(
-                        color: context.surfaceColor,
-                        borderRadius: BorderRadius.circular(4),
-                      ),
-                      child: Text(
-                        '${dayEvents.length} mục (Đã qua)',
-                        style: TextStyle(
-                          fontSize: 11,
-                          color: context.textSecondaryColor,
+                    Flexible(
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 6,
+                          vertical: 2,
+                        ),
+                        decoration: BoxDecoration(
+                          color: context.surfaceColor,
+                          borderRadius: BorderRadius.circular(4),
+                        ),
+                        child: Text(
+                          '${dayEvents.length} mục (Đã qua)',
+                          style: TextStyle(
+                            fontSize: 11,
+                            color: context.textSecondaryColor,
+                          ),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
                         ),
                       ),
                     ),
-                    const SizedBox(width: 8),
+                    const SizedBox(width: 6),
                     Text(
                       'Xem lại',
                       style: TextStyle(
@@ -3131,6 +3178,8 @@ class _PlanScreenState extends State<PlanScreen> {
       fixedSchedules: widget.schedules ?? const [],
       occurrences: widget.occurrences ?? const [],
       tasks: widget.tasks,
+      scheduledSessions: widget.scheduledSessions ?? const [],
+      subjects: widget.subjects ?? const [],
       showClassSchedules: _showClassSchedules,
       showTasks: _showTasks,
       showDeadlines: _showDeadlines,
@@ -3269,6 +3318,8 @@ class _PlanScreenState extends State<PlanScreen> {
       fixedSchedules: widget.schedules ?? const [],
       occurrences: widget.occurrences ?? const [],
       tasks: widget.tasks,
+      scheduledSessions: widget.scheduledSessions ?? const [],
+      subjects: widget.subjects ?? const [],
       showClassSchedules: _showClassSchedules,
       showTasks: _showTasks,
       showDeadlines: _showDeadlines,
@@ -3285,6 +3336,8 @@ class _PlanScreenState extends State<PlanScreen> {
       fixedSchedules: widget.schedules ?? const [],
       occurrences: widget.occurrences ?? const [],
       tasks: widget.tasks,
+      scheduledSessions: widget.scheduledSessions ?? const [],
+      subjects: widget.subjects ?? const [],
       showClassSchedules: _showClassSchedules,
       showTasks: _showTasks,
       showDeadlines: _showDeadlines,

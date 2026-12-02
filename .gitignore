@@ -62,3 +62,6 @@ skills-lock.json
 *.p12
 key.properties
 supabase/.temp/
+*.db
+*.sqlite
+backups/*.json

@@ -10,7 +10,7 @@ import '../models/subject.dart';
 class DatabaseHelper {
   static const _databaseName = 'exampilot.db';
   static const int databaseVersion =
-      14; // Nâng version lên 14: Thêm study_availability & personal_time_blocks (Flexible Scheduling)
+      15; // Nâng version lên 15: Thêm ai_conversations & ai_messages (AI Assistant Continuity)
   static const _databaseVersion = databaseVersion;
 
   static const tableTasks = 'study_tasks';
@@ -24,6 +24,8 @@ class DatabaseHelper {
   static const tableClassSchedules = 'class_schedules';
   static const tableScheduleOccurrences = 'class_schedule_occurrences';
   static const tableSecurity = 'app_security';
+  static const tableAiConversations = 'ai_conversations';
+  static const tableAiMessages = 'ai_messages';
 
   // Định nghĩa tên các cột trong bảng app_security (Phase 7A.3)
   static const columnSecurityKey = 'key';
@@ -489,6 +491,37 @@ class DatabaseHelper {
     }
   }
 
+  /// Tạo bảng lưu trữ lịch sử hội thoại & bộ nhớ ngữ cảnh AI Assistant (Schema v15).
+  static Future<void> createAiAssistantTables(DatabaseExecutor db) async {
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS $tableAiConversations (
+        id TEXT PRIMARY KEY,
+        title TEXT NOT NULL DEFAULT '',
+        summary TEXT NOT NULL DEFAULT '',
+        context_json TEXT NOT NULL DEFAULT '{}',
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      )
+    ''');
+
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS $tableAiMessages (
+        id TEXT PRIMARY KEY,
+        conversation_id TEXT NOT NULL,
+        role TEXT NOT NULL,
+        content TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        payload_json TEXT NOT NULL DEFAULT '{}',
+        sort_order INTEGER NOT NULL DEFAULT 0,
+        FOREIGN KEY (conversation_id) REFERENCES $tableAiConversations(id) ON DELETE CASCADE
+      )
+    ''');
+
+    await db.execute(
+      'CREATE INDEX IF NOT EXISTS idx_ai_messages_conv_order ON $tableAiMessages(conversation_id, sort_order, created_at)',
+    );
+  }
+
   /// Bổ sung các cột v8 còn thiếu vào bảng `study_tasks` một cách an toàn và idempotent.
   static Future<void> upgradeTasksColumnsToV8(DatabaseExecutor db) async {
     final tasksInfo = await db.rawQuery('PRAGMA table_info($tableTasks)');
@@ -626,6 +659,9 @@ class DatabaseHelper {
 
     // 10. Tạo bảng khung giờ học linh hoạt & khoảng thời gian bận cá nhân (v14)
     await createFlexibleSchedulingTables(db);
+
+    // 11. Tạo bảng lưu trữ hội thoại & bộ nhớ ngữ cảnh AI Assistant (v15)
+    await createAiAssistantTables(db);
 
     // Chèn dữ liệu mẫu ban đầu cho CSDL mới tạo (Chỉ nạp danh mục môn học cấu trúc, không tự nạp task mẫu)
     await _seedInitialSubjects(db);
@@ -873,6 +909,11 @@ class DatabaseHelper {
     if (oldVersion < 14) {
       // Nâng cấp bổ sung bảng study_availability & personal_time_blocks
       await createFlexibleSchedulingTables(db);
+    }
+
+    if (oldVersion < 15) {
+      // Nâng cấp bổ sung bảng ai_conversations & ai_messages
+      await createAiAssistantTables(db);
     }
   }
 

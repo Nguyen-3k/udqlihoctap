@@ -151,20 +151,19 @@ void main() {
       await tester.tap(find.text('Lịch'));
       await tester.pumpAndSettle();
 
-      // Bấm nút FAB
-      final fabFinder = find.byType(FloatingActionButton);
-      expect(fabFinder, findsOneWidget);
-      await tester.tap(fabFinder);
+      // Bấm nút dấu cộng ở header Tab Lịch
+      final addMenuFinder = find.byKey(
+        const ValueKey('calendar_add_menu_button'),
+      );
+      expect(addMenuFinder, findsOneWidget);
+      await tester.tap(addMenuFinder);
       await tester.pumpAndSettle();
 
-      // Kiểm tra 4 lựa chọn trong action menu
+      // Kiểm tra các lựa chọn trong action menu
       expect(find.text('Thêm công việc mới'), findsOneWidget);
       expect(find.text('Thêm lịch học tuần'), findsOneWidget);
-      expect(find.textContaining('Nhập thời khóa biểu từ ảnh'), findsOneWidget);
-      expect(
-        find.textContaining('Nhập thời khóa biểu từ Excel'),
-        findsOneWidget,
-      );
+      expect(find.textContaining('Nhập TKB từ ảnh'), findsOneWidget);
+      expect(find.textContaining('Excel'), findsOneWidget);
     });
   });
 
@@ -232,13 +231,20 @@ void main() {
           // Ngày trống có text 'Không có lịch'
           expect(find.text('Không có lịch'), findsWidgets);
 
-          // Nếu hôm nay không phải Thứ 2, ngày cũ sẽ có nút Xem ngày đã qua
+          // Nếu hôm nay không phải Thứ 2, ngày cũ sẽ được thu gọn mặc định với nhãn (Đã qua) & Xem lại
           if (now.weekday > DateTime.monday) {
-            expect(find.textContaining('Xem ngày đã qua'), findsOneWidget);
-            // Bấm mở rộng ngày đã qua
-            await tester.tap(find.textContaining('Xem ngày đã qua'));
+            final beforeExpandCount =
+                find.text('Xem lại').evaluate().length;
+            expect(find.textContaining('Đã qua'), findsWidgets);
+            expect(beforeExpandCount, greaterThan(0));
+            // Bấm mở rộng một ngày đã qua
+            await tester.ensureVisible(find.text('Xem lại').first);
+            await tester.tap(find.text('Xem lại').first);
             await tester.pumpAndSettle();
-            expect(find.textContaining('Thu gọn ngày đã qua'), findsOneWidget);
+            expect(
+              find.text('Xem lại').evaluate().length,
+              lessThan(beforeExpandCount),
+            );
           }
         },
       );

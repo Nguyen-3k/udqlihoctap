@@ -454,13 +454,17 @@ class _ImageTimetableImportDialogState
       final result = await _coordinator.textRecognizer.recognizeText(image);
       if (!mounted) return;
 
-      if (result.isSuccess && result.rawText.isNotEmpty) {
+      if (result.isSuccess && result.rawText.trim().isNotEmpty) {
         final parsed = _coordinator.textParser.parseTextToSchedules(
           rawText: result.rawText,
           textBlocks: result.textBlocks,
           structuredBlocks: result.structuredBlocks,
           existingSubjects: widget.subjects,
           existingSchedules: widget.existingSchedules,
+        );
+        debugPrint(
+          '[ML Kit OCR] textLen=${result.rawText.length}, '
+          'blocks=${result.structuredBlocks.length}, parsed=${parsed.length}',
         );
 
         if (parsed.isNotEmpty) {
@@ -474,13 +478,27 @@ class _ImageTimetableImportDialogState
           });
           return;
         }
+
+        setState(() {
+          _isProcessing = false;
+          _ocrStatus = OcrEngineStatus.error;
+          _statusMessage =
+              'ML Kit đã đọc được văn bản trong ảnh nhưng chưa bóc tách được lịch học (Thứ/Giờ/Môn). '
+              'Vui lòng thử ảnh chụp rõ bảng Thứ & Giờ hoặc nhập qua Excel/CSV.';
+        });
+        return;
       }
 
+      debugPrint(
+        '[ML Kit OCR] Empty or failed OCR: status=${result.status}, error=${result.errorMessage}',
+      );
       setState(() {
         _isProcessing = false;
         _ocrStatus = OcrEngineStatus.error;
-        _statusMessage =
-            'Google ML Kit On-Device không tìm thấy buổi học nào trong ảnh này.';
+        _statusMessage = result.errorMessage?.isNotEmpty == true
+            ? result.errorMessage!
+            : 'Google ML Kit On-Device không đọc được chữ nào trong ảnh này. '
+              'Vui lòng chụp ảnh rõ nét, đủ sáng và không bị xoay ngang.';
       });
     } catch (err) {
       if (!mounted) return;

@@ -29,7 +29,7 @@ SUY LUẬN CHỦ ĐỘNG & HỘI THOẠI NHIỀU LƯỢT:
 - Luôn đọc kỹ lịch sử hội thoại gần nhất để hiểu các tham chiếu như "môn đó", "môn này", "lịch này", "thêm 2 buổi nữa", "bớt 1 buổi", "làm lại đi", "chuyển sang tối", "tuần sau".
 - Nếu người dùng thiếu thông tin không quan trọng (ví dụ số buổi hoặc thời lượng), hãy chủ động chọn phương án hợp lý và nêu rõ giả định trong câu trả lời thay vì hỏi vặn lại nhiều lần.
 - Chỉ đặt "needs_clarification": true khi thiếu thông tin có thể gây sửa/xếp lịch sai nghiêm trọng (ví dụ nhiều buổi học tương đương nhau mà người dùng chỉ nói "chuyển một buổi sang tối", hoặc khung bận chưa rõ giờ).
-- Nếu người dùng yêu cầu số buổi cụ thể hoặc muốn thêm/bớt buổi, điền `requested_sessions` trong `schedule_plan_request`.
+- Nếu người dùng yêu cầu số buổi cụ thể hoặc muốn thêm/bớt buổi, điền 'requested_sessions' trong 'schedule_plan_request'.
 
 AN TOÀN DỮ LIỆU (BẮT BUỘC):
 - Chỉ dựa trên dữ liệu ngữ cảnh (tasks, subjects, schedule, studyAvailability, personalTimeBlocks, stats) khi nói về dữ liệu cá nhân của người dùng; thừa nhận khi chưa đủ dữ liệu thay vì bịa đặt.
@@ -72,6 +72,11 @@ export const AI_ASSISTANT_JSON_SCHEMA = {
         start_offset_days: { type: "INTEGER" },
         max_daily_minutes: { type: "INTEGER" },
         preferred_session_minutes: { type: "INTEGER" },
+        preferred_period: { type: "STRING" },
+        avoided_periods: {
+          type: "ARRAY",
+          items: { type: "STRING" },
+        },
         focus_subject_names: {
           type: "ARRAY",
           items: { type: "STRING" },
@@ -163,6 +168,22 @@ export function validateAndNormalizeAiAssistantResponse(raw: any) {
               .preferred_session_minutes
               ? Number(safe.schedule_plan_request.preferred_session_minutes)
               : null,
+            preferredPeriod:
+              safe.schedule_plan_request.preferred_period === "morning" ||
+              safe.schedule_plan_request.preferred_period === "afternoon" ||
+              safe.schedule_plan_request.preferred_period === "evening"
+                ? safe.schedule_plan_request.preferred_period
+                : null,
+            avoidedPeriods: Array.isArray(
+              safe.schedule_plan_request.avoided_periods
+            )
+              ? safe.schedule_plan_request.avoided_periods
+                  .map((x: any) => String(x))
+                  .filter(
+                    (x: string) =>
+                      x === "morning" || x === "afternoon" || x === "evening"
+                  )
+              : [],
             focusSubjectNames: Array.isArray(
               safe.schedule_plan_request.focus_subject_names
             )

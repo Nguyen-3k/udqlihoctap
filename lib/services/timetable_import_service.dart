@@ -1,8 +1,10 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:archive/archive.dart';
 import 'package:csv/csv.dart';
 import 'package:excel/excel.dart';
+import 'package:xml/xml.dart';
 
 import '../models/class_schedule.dart';
 import '../models/subject.dart';
@@ -321,6 +323,18 @@ class TimetableImportService {
   // --- TRÌNH ĐỌC FILE EXCEL (.xlsx) ---
 
   static List<List<dynamic>> _parseExcelRows(Uint8List bytes) {
+    try {
+      final rows = _parseExcelWithPackage(bytes);
+      if (rows.isNotEmpty) return rows;
+    } catch (_) {
+      // excel ^4.0.6 có thể ném "Null check operator used on a null value"
+      // với một số file .xlsx thiếu sharedStrings/styles hoặc có định dạng đặc biệt.
+    }
+
+    return _parseOoxmlRowsFallback(bytes);
+  }
+
+  static List<List<dynamic>> _parseExcelWithPackage(Uint8List bytes) {
     final excel = Excel.decodeBytes(bytes);
     if (excel.tables.isEmpty) return [];
 
@@ -369,6 +383,214 @@ class TimetableImportService {
       result.add(rowValues);
     }
     return result;
+  }
+
+  /// Trình đọc OOXML (.xlsx) dự phòng thuần Dart khi package `excel` gặp lỗi null-check.
+  static List<List<dynamic>> _parseOoxmlRowsFallback(Uint8List bytes) {
+    final archive = ZipDecoder().decodeBytes(bytes);
+    if (archive.isEmpty) return [];
+
+    ArchiveFile? findEntry(String expectedPath) {
+      final normalized = expectedPath.replaceAll('\\', '/').replaceFirst(RegExp(r'^/+'), '').toLowerCase();
+      for (final f in archive) {
+        if (f.name.replaceAll('\\', '/').replaceFirst(RegExp(r'^/+'), '').toLowerCase() == normalized) {
+          return f;
+        }
+      }
+      return null;
+    }
+
+    String readEntryText(ArchiveFile file) {
+      final raw = file.content;
+      final list = raw is List<int> ? raw : <int>[];
+      return utf8.decode(list, allowMalformed: true);
+    }
+
+    // 1. Đọc sharedStrings.xml (nếu có)
+    final sharedStrings = <String>[];
+    final sharedStringsFile = findEntry('xl/sharedStrings.xml');
+    if (sharedStringsFile != null) {
+      final doc = XmlDocument.parse(readEntryText(sharedStringsFile));
+      for (final si in doc.findAllElements('si')) {
+        final buffer = StringBuffer();
+        for (final t in si.findAllElements('t')) {
+          buffer.write(t.innerText);
+        }
+        sharedStrings.add(buffer.toString());
+      }
+    }
+
+    // 2. Đọc styles.xml để nhận diện cell định dạng giờ (time)
+    final timeStyleIndices = _extractTimeStyleIndices(findEntry('xl/styles.xml'), readEntryText);
+
+    // 3. Tìm các sheet theo thứ tự hoặc fallback xl/worksheets/sheet*.xml
+    final sheetFiles = <ArchiveFile>[];
+    final workbookFile = findEntry('xl/workbook.xml');
+    final relsFile = findEntry('xl/_rels/workbook.xml.rels');
+    if (workbookFile != null && relsFile != null) {
+      final relMap = <String, String>{};
+      final relDoc = XmlDocument.parse(readEntryText(relsFile));
+      for (final rel in relDoc.findAllElements('Relationship')) {
+        final id = rel.getAttribute('Id');
+        final target = rel.getAttribute('Target');
+        if (id != null && target != null) {
+          relMap[id] = target;
+        }
+      }
+      final wbDoc = XmlDocument.parse(readEntryText(workbookFile));
+      for (final sheetEl in wbDoc.findAllElements('sheet')) {
+        final rid = sheetEl.getAttribute('r:id') ?? sheetEl.getAttribute('id');
+        final target = rid != null ? relMap[rid] : null;
+        if (target != null) {
+          final clean = target.replaceFirst(RegExp(r'^/+'), '');
+          final fullPath = clean.toLowerCase().startsWith('xl/') ? clean : 'xl/$clean';
+          final entry = findEntry(fullPath);
+          if (entry != null) sheetFiles.add(entry);
+        }
+      }
+    }
+
+    if (sheetFiles.isEmpty) {
+      for (final f in archive) {
+        final name = f.name.toLowerCase();
+        if (name.contains('xl/worksheets/sheet') && name.endsWith('.xml')) {
+          sheetFiles.add(f);
+        }
+      }
+    }
+
+    for (final sheetFile in sheetFiles) {
+      final rows = _parseWorksheetXml(
+        readEntryText(sheetFile),
+        sharedStrings: sharedStrings,
+        timeStyleIndices: timeStyleIndices,
+      );
+      if (rows.isNotEmpty) return rows;
+    }
+
+    return [];
+  }
+
+  static Set<int> _extractTimeStyleIndices(
+    ArchiveFile? stylesFile,
+    String Function(ArchiveFile) readText,
+  ) {
+    final result = <int>{};
+    if (stylesFile == null) return result;
+    try {
+      final doc = XmlDocument.parse(readText(stylesFile));
+      final customFormats = <int, String>{};
+      for (final nf in doc.findAllElements('numFmt')) {
+        final id = int.tryParse(nf.getAttribute('numFmtId') ?? '');
+        final code = nf.getAttribute('formatCode') ?? '';
+        if (id != null) customFormats[id] = code.toLowerCase();
+      }
+
+      const builtInTimeIds = {18, 19, 20, 21, 22, 45, 46, 47};
+      final cellXfs = doc.findAllElements('cellXfs').firstOrNull;
+      if (cellXfs != null) {
+        int idx = 0;
+        for (final xf in cellXfs.findElements('xf')) {
+          final numFmtId = int.tryParse(xf.getAttribute('numFmtId') ?? '');
+          if (numFmtId != null) {
+            if (builtInTimeIds.contains(numFmtId)) {
+              result.add(idx);
+            } else {
+              final code = customFormats[numFmtId];
+              if (code != null && (code.contains('h') || code.contains('mm'))) {
+                result.add(idx);
+              }
+            }
+          }
+          idx++;
+        }
+      }
+    } catch (_) {}
+    return result;
+  }
+
+  static List<List<dynamic>> _parseWorksheetXml(
+    String xmlText, {
+    required List<String> sharedStrings,
+    required Set<int> timeStyleIndices,
+  }) {
+    final doc = XmlDocument.parse(xmlText);
+    final rows = <List<dynamic>>[];
+
+    for (final rowEl in doc.findAllElements('row')) {
+      final cellValuesByCol = <int, String>{};
+      int maxCol = -1;
+      int fallbackCol = 0;
+
+      for (final cEl in rowEl.findElements('c')) {
+        final ref = cEl.getAttribute('r');
+        final colIndex = ref != null ? _columnIndexFromCellRef(ref) : fallbackCol;
+        fallbackCol = colIndex + 1;
+        if (colIndex > maxCol) maxCol = colIndex;
+
+        final type = cEl.getAttribute('t');
+        final styleIdx = int.tryParse(cEl.getAttribute('s') ?? '');
+        final vText = cEl.findElements('v').firstOrNull?.innerText;
+
+        String cellValue = '';
+        if (type == 's') {
+          final idx = int.tryParse(vText ?? '');
+          if (idx != null && idx >= 0 && idx < sharedStrings.length) {
+            cellValue = sharedStrings[idx];
+          }
+        } else if (type == 'inlineStr') {
+          final buf = StringBuffer();
+          for (final tEl in cEl.findAllElements('t')) {
+            buf.write(tEl.innerText);
+          }
+          cellValue = buf.toString();
+        } else if (type == 'str' || type == 'e') {
+          cellValue = vText ?? '';
+        } else if (type == 'b') {
+          cellValue = vText == '1' ? 'true' : 'false';
+        } else if (vText != null && vText.isNotEmpty) {
+          final numVal = double.tryParse(vText);
+          if (numVal != null &&
+              styleIdx != null &&
+              timeStyleIndices.contains(styleIdx)) {
+            final fraction = numVal - numVal.floor();
+            final totalMinutes = (fraction * 24 * 60).round() % (24 * 60);
+            final h = (totalMinutes ~/ 60).toString().padLeft(2, '0');
+            final m = (totalMinutes % 60).toString().padLeft(2, '0');
+            cellValue = '$h:$m';
+          } else {
+            cellValue = vText;
+          }
+        }
+
+        cellValuesByCol[colIndex] = cellValue;
+      }
+
+      if (maxCol >= 0) {
+        final rowList = List<dynamic>.generate(
+          maxCol + 1,
+          (i) => cellValuesByCol[i] ?? '',
+        );
+        rows.add(rowList);
+      }
+    }
+
+    return rows;
+  }
+
+  static int _columnIndexFromCellRef(String ref) {
+    int col = 0;
+    for (int i = 0; i < ref.length; i++) {
+      final code = ref.codeUnitAt(i);
+      if (code >= 65 && code <= 90) {
+        col = col * 26 + (code - 64);
+      } else if (code >= 97 && code <= 122) {
+        col = col * 26 + (code - 96);
+      } else {
+        break;
+      }
+    }
+    return col > 0 ? col - 1 : 0;
   }
 
   // --- NHẬN DIỆN CỘT TIÊU ĐỀ ---

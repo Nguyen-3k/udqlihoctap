@@ -98,11 +98,17 @@ class AiScopeAndTokenGuard {
   static List<Map<String, String>> trimAndSummarizeHistory(
     List<AiChatMessage> messages, {
     int maxHistoryTokens = 1800,
+    String? conversationSummary,
+    String? memorySummary,
   }) {
     final nonEmpty = messages
         .where((m) => m.role != AiChatRole.system && m.content.trim().isNotEmpty)
         .toList();
-    if (nonEmpty.isEmpty) return const [];
+    if (nonEmpty.isEmpty &&
+        (conversationSummary == null || conversationSummary.trim().isEmpty) &&
+        (memorySummary == null || memorySummary.trim().isEmpty)) {
+      return const [];
+    }
 
     final keepCount = AiAssistantConfig.recentTurnsToKeep;
     final splitIndex = nonEmpty.length > keepCount
@@ -110,6 +116,10 @@ class AiScopeAndTokenGuard {
         : 0;
 
     final result = <Map<String, String>>[];
+    final summaryChunks = <String>[];
+    if (memorySummary != null && memorySummary.trim().isNotEmpty) {
+      summaryChunks.add('Ngữ cảnh hiện tại: ${memorySummary.trim()}');
+    }
     if (splitIndex > 0) {
       final older = nonEmpty.sublist(0, splitIndex);
       final summaryParts = older.map((m) {
@@ -120,9 +130,16 @@ class AiScopeAndTokenGuard {
             : compact;
         return '$who: $clipped';
       }).toList();
-      var summary = 'Tóm tắt hội thoại trước: ${summaryParts.join(' | ')}';
-      if (summary.length > 500) {
-        summary = '${summary.substring(0, 497)}...';
+      summaryChunks.add('Tóm tắt hội thoại trước: ${summaryParts.join(' | ')}');
+    } else if (conversationSummary != null &&
+        conversationSummary.trim().isNotEmpty) {
+      summaryChunks.add(conversationSummary.trim());
+    }
+
+    if (summaryChunks.isNotEmpty) {
+      var summary = summaryChunks.join('\n');
+      if (summary.length > 650) {
+        summary = '${summary.substring(0, 647)}...';
       }
       result.add({'role': 'assistant', 'content': summary});
     }
@@ -189,5 +206,11 @@ class AiScopeAndTokenGuard {
     if (_activeInFlightCount > 0) {
       _activeInFlightCount--;
     }
+  }
+
+  /// Hoàn lại timestamp gần nhất nếu request thất bại trước khi nhận phản hồi hợp lệ
+  /// (ví dụ: lỗi mạng, timeout, hoặc bị chặn quota từ server).
+  void refundTimestamp(DateTime timestamp) {
+    _requestTimestamps.remove(timestamp);
   }
 }

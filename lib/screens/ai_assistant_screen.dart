@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 
 import '../models/ai_assistant_models.dart';
@@ -5,8 +6,10 @@ import '../models/personal_time_block.dart';
 import '../models/smart_timetable_proposal.dart';
 import '../models/study_task.dart';
 import '../models/subject.dart';
+import '../repositories/ai_chat_repository.dart';
 import '../services/ai/ai_assistant_config.dart';
 import '../services/ai/exam_pilot_ai_assistant_service.dart';
+import '../services/ai/ollama_chat_provider.dart';
 import '../services/smart_timetable_save_coordinator.dart';
 import '../theme/app_colors.dart';
 import '../widgets/ai_markdown_text.dart';
@@ -24,16 +27,21 @@ class AiAssistantScreen extends StatefulWidget {
     bool replaceExistingSmartPlanned, {
     Subject? newSubject,
     StudyTask? newTask,
+    String? proposalId,
   })? onConfirmSmartTimetableWithDrafts;
+  final Future<AiAssistantDataSnapshot> Function()? onRefreshDataSnapshot;
   final Future<void> Function(PersonalTimeBlock block) onConfirmAddTimeBlock;
+  final AiChatRepository? chatRepository;
 
   const AiAssistantScreen({
     super.key,
     required this.dataSnapshot,
     required this.onConfirmSmartTimetable,
     this.onConfirmSmartTimetableWithDrafts,
+    this.onRefreshDataSnapshot,
     required this.onConfirmAddTimeBlock,
     this.aiService,
+    this.chatRepository,
   });
 
   @override
@@ -42,15 +50,88 @@ class AiAssistantScreen extends StatefulWidget {
 
 class _AiAssistantScreenState extends State<AiAssistantScreen> {
   late final ExamPilotAiAssistantService _aiService;
+  late final AiChatRepository _chatRepository;
   final TextEditingController _inputController = TextEditingController();
   final ScrollController _scrollController = ScrollController();
   final List<AiChatMessage> _messages = [];
+  AiConversation? _conversation;
   bool _isSending = false;
+  int _activeRequestSeq = 0;
+  OllamaConnectionCheckResult? _connectionCheck;
+  late AiAssistantDataSnapshot _currentSnapshot;
 
   @override
   void initState() {
     super.initState();
+    _currentSnapshot = widget.dataSnapshot;
     _aiService = widget.aiService ?? ExamPilotAiAssistantService();
+    _chatRepository = widget.chatRepository ?? AiChatRepository();
+    _loadPersistedConversation();
+  }
+
+  @override
+  void didUpdateWidget(covariant AiAssistantScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.dataSnapshot != widget.dataSnapshot) {
+      _currentSnapshot = widget.dataSnapshot;
+    }
+  }
+
+  Future<void> _loadPersistedConversation() async {
+    try {
+      final loaded = await _chatRepository.loadOrCreateLatestConversation();
+      if (!mounted) return;
+      setState(() {
+        _conversation = loaded;
+        if (_messages.isEmpty && loaded.messages.isNotEmpty) {
+          _messages.addAll(loaded.messages);
+        }
+      });
+      if (_messages.isNotEmpty) {
+        _scrollToBottom();
+      }
+    } catch (_) {}
+  }
+
+  Future<void> _persistConversation() async {
+    final now = DateTime.now();
+    final base = _conversation ??
+        AiConversation(
+          id: 'conv_${now.microsecondsSinceEpoch}',
+          createdAt: now,
+          updatedAt: now,
+        );
+    final updatedMemory = _aiService.extractMemoryFromConversation(
+      messages: _messages,
+      subjects: _currentSnapshot.subjects,
+      existingMemory: base.memory,
+      now: now,
+    );
+    final updatedSummary = _aiService.buildCompactConversationSummary(
+      messages: _messages,
+      memory: updatedMemory,
+    );
+    final firstUserMsg =
+        _messages.where((m) => m.role == AiChatRole.user).firstOrNull;
+    final title = firstUserMsg != null
+        ? (firstUserMsg.content.length > 40
+            ? '${firstUserMsg.content.substring(0, 40)}...'
+            : firstUserMsg.content)
+        : base.title;
+
+    final updatedConv = base.copyWith(
+      title: title,
+      summary: updatedSummary,
+      memory: updatedMemory,
+      messages: List<AiChatMessage>.from(_messages),
+      updatedAt: now,
+    );
+    _conversation = updatedConv;
+    try {
+      await _chatRepository.saveConversation(updatedConv);
+    } catch (e) {
+      debugPrint('[AiAssistant] Persist conversation failed: $e');
+    }
   }
 
   @override
@@ -87,31 +168,70 @@ class _AiAssistantScreenState extends State<AiAssistantScreen> {
       createdAt: now,
     );
 
+    final reqSeq = ++_activeRequestSeq;
     final historySnapshot = List<AiChatMessage>.from(_messages);
     setState(() {
       _messages.add(userMsg);
       _isSending = true;
     });
     _scrollToBottom();
+    await _persistConversation();
 
     try {
-      final reply = await _aiService.sendMessage(
-        userText: text,
-        history: historySnapshot,
-        data: widget.dataSnapshot,
-        now: DateTime.now(),
-      );
+      final reply = await _aiService
+          .sendMessage(
+            userText: text,
+            history: historySnapshot,
+            data: _currentSnapshot,
+            memory: _conversation?.memory,
+            conversationSummary: _conversation?.summary,
+            now: DateTime.now(),
+          )
+          .timeout(AiAssistantConfig.requestTimeout + const Duration(seconds: 5));
 
-      if (!mounted) return;
+      if (!mounted || reqSeq != _activeRequestSeq) return;
       setState(() {
         if (reply.proposal != null) {
           _cancelPendingProposals();
         }
         _messages.add(reply);
       });
+      await _persistConversation();
+      _scrollToBottom();
+    } on TimeoutException {
+      if (!mounted || reqSeq != _activeRequestSeq) return;
+      setState(() {
+        _messages.add(
+          AiChatMessage(
+            id: 'err_timeout_${DateTime.now().microsecondsSinceEpoch}',
+            role: AiChatRole.assistant,
+            content:
+                'Kết nối tới trợ lý AI quá thời gian chờ. Vui lòng thử lại sau ít phút hoặc tiếp tục dùng các tính năng tra cứu & Smart Timetable offline.',
+            createdAt: DateTime.now(),
+            isError: true,
+          ),
+        );
+      });
+      await _persistConversation();
+      _scrollToBottom();
+    } catch (_) {
+      if (!mounted || reqSeq != _activeRequestSeq) return;
+      setState(() {
+        _messages.add(
+          AiChatMessage(
+            id: 'err_unexpected_${DateTime.now().microsecondsSinceEpoch}',
+            role: AiChatRole.assistant,
+            content:
+                'Không thể xử lý yêu cầu lúc này. Vui lòng thử lại hoặc dùng các tính năng dữ liệu cục bộ.',
+            createdAt: DateTime.now(),
+            isError: true,
+          ),
+        );
+      });
+      await _persistConversation();
       _scrollToBottom();
     } finally {
-      if (mounted) {
+      if (mounted && reqSeq == _activeRequestSeq) {
         setState(() {
           _isSending = false;
         });
@@ -138,8 +258,41 @@ class _AiAssistantScreenState extends State<AiAssistantScreen> {
     }
   }
 
-  void _clearChat() {
+  Future<void> _checkOllamaConnection() async {
+    final result = await _aiService.checkOllamaConnection();
+    if (!mounted) return;
     setState(() {
+      _connectionCheck = result;
+    });
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(result.message),
+        backgroundColor:
+            result.isConnected ? AppColors.success : AppColors.warning,
+      ),
+    );
+  }
+
+  Future<void> _clearChat() async {
+    _activeRequestSeq++;
+    setState(() {
+      _isSending = false;
+      _messages.clear();
+    });
+    if (_conversation != null) {
+      _conversation = await _chatRepository.clearConversation(_conversation!);
+    } else {
+      await _persistConversation();
+    }
+  }
+
+  Future<void> _startNewConversation() async {
+    if (_isSending) return;
+    _activeRequestSeq++;
+    final created = await _chatRepository.startNewConversation();
+    if (!mounted) return;
+    setState(() {
+      _conversation = created;
       _messages.clear();
     });
   }
@@ -160,6 +313,7 @@ class _AiAssistantScreenState extends State<AiAssistantScreen> {
         ),
       );
     });
+    _persistConversation();
   }
 
   Future<void> _editProposalSession(int msgIndex, int sessionIndex) async {
@@ -243,11 +397,12 @@ class _AiAssistantScreenState extends State<AiAssistantScreen> {
         ),
       );
     });
+    _persistConversation();
   }
 
   void _regenerateProposal(int msgIndex) {
     final regenerated = _aiService.buildRegeneratedProposalMessage(
-      data: widget.dataSnapshot,
+      data: _currentSnapshot,
       now: DateTime.now(),
       introText: 'Mình đã tạo lại đề xuất kế hoạch học tập mới cho bạn:',
     );
@@ -256,46 +411,80 @@ class _AiAssistantScreenState extends State<AiAssistantScreen> {
       _messages[msgIndex] = _messages[msgIndex].copyWith(isCancelled: true);
       _messages.add(regenerated);
     });
+    _persistConversation();
     _scrollToBottom();
   }
 
   Future<void> _confirmProposal(int msgIndex) async {
     final msg = _messages[msgIndex];
     final proposal = msg.proposal;
-    if (proposal == null || msg.isConfirmed || msg.isCancelled) return;
+    if (proposal == null || msg.isConfirmed || msg.isCancelled || _isSending) {
+      return;
+    }
 
     setState(() => _isSending = true);
-    final result = widget.onConfirmSmartTimetableWithDrafts != null
-        ? await widget.onConfirmSmartTimetableWithDrafts!(
-            proposal.proposedSessions,
-            false,
-            newSubject: msg.pendingSubjectDraft,
-            newTask: msg.pendingTaskDraft,
-          )
-        : await widget.onConfirmSmartTimetable(
-            proposal.proposedSessions,
-            false,
-          );
-    if (!mounted) return;
+    try {
+      final result = widget.onConfirmSmartTimetableWithDrafts != null
+          ? await widget.onConfirmSmartTimetableWithDrafts!(
+              proposal.proposedSessions,
+              false,
+              newSubject: msg.pendingSubjectDraft,
+              newTask: msg.pendingTaskDraft,
+              proposalId: proposal.effectiveProposalId,
+            )
+          : await widget.onConfirmSmartTimetable(
+              proposal.proposedSessions,
+              false,
+            );
+      if (!mounted) return;
 
-    setState(() {
-      _isSending = false;
-      if (result.succeeded) {
-        _messages[msgIndex] = msg.copyWith(isConfirmed: true);
+      if (result.succeeded && widget.onRefreshDataSnapshot != null) {
+        try {
+          final refreshed = await widget.onRefreshDataSnapshot!();
+          if (mounted) {
+            _currentSnapshot = refreshed;
+          }
+        } catch (_) {}
       }
-      _messages.add(
-        AiChatMessage(
-          id: 'confirm_${DateTime.now().microsecondsSinceEpoch}',
-          role: AiChatRole.assistant,
-          content: result.succeeded
-              ? '✅ ${result.message}'
-              : '⚠️ Không thể lưu lịch: ${result.message}',
-          createdAt: DateTime.now(),
-          isError: !result.succeeded,
-        ),
-      );
-    });
-    _scrollToBottom();
+
+      setState(() {
+        if (result.succeeded) {
+          _messages[msgIndex] = msg.copyWith(isConfirmed: true);
+        }
+        _messages.add(
+          AiChatMessage(
+            id: 'confirm_${DateTime.now().microsecondsSinceEpoch}',
+            role: AiChatRole.assistant,
+            content: result.succeeded
+                ? '✅ ${result.message}'
+                : '⚠️ Không thể lưu lịch: ${result.message}',
+            createdAt: DateTime.now(),
+            isError: !result.succeeded,
+          ),
+        );
+      });
+      await _persistConversation();
+      _scrollToBottom();
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _messages.add(
+          AiChatMessage(
+            id: 'confirm_err_${DateTime.now().microsecondsSinceEpoch}',
+            role: AiChatRole.assistant,
+            content: '⚠️ Không thể lưu lịch: $e',
+            createdAt: DateTime.now(),
+            isError: true,
+          ),
+        );
+      });
+      await _persistConversation();
+      _scrollToBottom();
+    } finally {
+      if (mounted) {
+        setState(() => _isSending = false);
+      }
+    }
   }
 
   Future<void> _confirmBusyBlock(int msgIndex) async {
@@ -335,6 +524,8 @@ class _AiAssistantScreenState extends State<AiAssistantScreen> {
         );
       });
     }
+    if (!mounted) return;
+    await _persistConversation();
     _scrollToBottom();
   }
 
@@ -342,6 +533,7 @@ class _AiAssistantScreenState extends State<AiAssistantScreen> {
     setState(() {
       _messages[msgIndex] = _messages[msgIndex].copyWith(isCancelled: true);
     });
+    _persistConversation();
   }
 
   int? _parseHHmm(String value) {
@@ -361,12 +553,29 @@ class _AiAssistantScreenState extends State<AiAssistantScreen> {
       appBar: AppBar(
         title: const Text('ExamPilot AI – Trợ lý học tập'),
         actions: [
-          if (_messages.isNotEmpty)
+          IconButton(
+            icon: Icon(
+              _connectionCheck?.isConnected == true
+                  ? Icons.wifi_tethering_rounded
+                  : _connectionCheck == null
+                      ? Icons.lan_outlined
+                      : Icons.wifi_tethering_error_rounded,
+            ),
+            tooltip: _connectionCheck?.message ?? 'Kiểm tra kết nối Ollama LAN',
+            onPressed: _isSending ? null : _checkOllamaConnection,
+          ),
+          if (_messages.isNotEmpty) ...[
+            IconButton(
+              icon: const Icon(Icons.add_comment_outlined),
+              tooltip: 'Cuộc hội thoại mới',
+              onPressed: _isSending ? null : _startNewConversation,
+            ),
             IconButton(
               icon: const Icon(Icons.delete_sweep_outlined),
               tooltip: 'Xóa đoạn chat',
               onPressed: _isSending ? null : _clearChat,
             ),
+          ],
         ],
       ),
       body: Column(

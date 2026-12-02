@@ -242,3 +242,36 @@ class WebPinStorage {
     _fallback.clear();
   }
 }
+
+/// Triển khai lưu trữ hội thoại AI Assistant trên Web sử dụng window.localStorage.
+class WebAiChatStorage {
+  static const String _storageKey = 'exampilot_web_ai_conversations';
+
+  static List<Map<String, dynamic>> loadConversations() {
+    try {
+      final raw = web.window.localStorage.getItem(_storageKey);
+      if (raw != null && raw.isNotEmpty) {
+        final dynamic decoded = jsonDecode(raw);
+        if (decoded is List) {
+          return decoded
+              .whereType<Map>()
+              .map((e) => Map<String, dynamic>.from(e))
+              .toList();
+        }
+      }
+    } catch (_) {}
+    return [];
+  }
+
+  static void saveConversations(List<Map<String, dynamic>> conversations) {
+    try {
+      web.window.localStorage.setItem(_storageKey, jsonEncode(conversations));
+    } catch (_) {}
+  }
+
+  static void clear() {
+    try {
+      web.window.localStorage.removeItem(_storageKey);
+    } catch (_) {}
+  }
+}

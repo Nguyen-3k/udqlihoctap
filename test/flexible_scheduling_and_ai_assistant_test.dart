@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:exampilot/models/ai_assistant_models.dart';
 import 'package:exampilot/models/class_schedule.dart';
 import 'package:exampilot/models/personal_time_block.dart';
@@ -24,10 +26,12 @@ import 'package:exampilot/screens/app_shell.dart';
 import 'package:exampilot/services/ai/ai_assistant_config.dart';
 import 'package:exampilot/services/ai/ai_scope_and_token_guard.dart';
 import 'package:exampilot/services/ai/exam_pilot_ai_assistant_service.dart';
+import 'package:exampilot/services/ai/ollama_chat_provider.dart';
 import 'package:exampilot/services/backup_service.dart';
 import 'package:exampilot/services/schedule_conflict_service.dart';
 import 'package:exampilot/services/smart_scheduling_engine.dart';
 import 'package:exampilot/services/smart_timetable_save_coordinator.dart';
+import 'package:exampilot/services/web_storage.dart';
 import 'package:exampilot/widgets/ai_markdown_text.dart';
 import 'package:exampilot/widgets/ai_proposal_card.dart';
 import 'package:exampilot/widgets/study_availability_section.dart';
@@ -37,6 +41,10 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 
 void main() {
+  setUp(() {
+    WebAiChatStorage.clear();
+  });
+
   final fixedNow = DateTime(2026, 11, 30, 8, 0); // Monday
 
   Subject makeSubject(String id, String name) => Subject(
@@ -735,13 +743,13 @@ void main() {
       final mock429 = MockClient((_) async {
         callCount++;
         return http.Response(
-          '{"success":false,"error":"Vượt hạn mức ngày"}',
+          '{"error":"rate limit"}',
           429,
           headers: {'content-type': 'application/json; charset=utf-8'},
         );
       });
       final service429 = ExamPilotAiAssistantService(
-        httpClient: mock429,
+        ollamaProvider: OllamaChatProvider(httpClient: mock429),
         allowRemoteAi: true,
       );
 
@@ -753,7 +761,7 @@ void main() {
       );
       expect(callCount, 1); // No auto-retry
       expect(res429.isError, isTrue);
-      expect(res429.content, contains('Vượt hạn mức ngày'));
+      expect(res429.content, contains('HTTP 429'));
 
       var errCount = 0;
       final mockOffline = MockClient((_) async {
@@ -761,7 +769,7 @@ void main() {
         throw Exception('No network');
       });
       final serviceOffline = ExamPilotAiAssistantService(
-        httpClient: mockOffline,
+        ollamaProvider: OllamaChatProvider(httpClient: mockOffline),
         allowRemoteAi: true,
       );
       final resOffline = await serviceOffline.sendMessage(
@@ -772,20 +780,20 @@ void main() {
       );
       expect(errCount, 1);
       expect(resOffline.isError, isTrue);
-      expect(resOffline.content, contains('kết nối mạng'));
+      expect(resOffline.content, contains('Ollama'));
     });
 
     test('Remote error codes (504 TIMEOUT, 502 INVALID_MODEL, 503 UPSTREAM_UNAVAILABLE) map cleanly', () async {
-      // 1. Server TIMEOUT (504) -> AI Assistant message, no image OCR mention
+      // 1. Ollama HTTP 504 -> AI/Ollama message, no image OCR mention
       final mockTimeout = MockClient((_) async {
         return http.Response(
-          '{"success":false,"errorCode":"TIMEOUT","error":"Trợ lý AI phản hồi quá thời gian chờ. Vui lòng thử lại với câu hỏi ngắn gọn hơn."}',
+          '{"error":"Gateway timeout"}',
           504,
           headers: {'content-type': 'application/json; charset=utf-8'},
         );
       });
       final svcTimeout = ExamPilotAiAssistantService(
-        httpClient: mockTimeout,
+        ollamaProvider: OllamaChatProvider(httpClient: mockTimeout),
         allowRemoteAi: true,
       );
       final resTimeout = await svcTimeout.sendMessage(
@@ -795,19 +803,19 @@ void main() {
         now: fixedNow,
       );
       expect(resTimeout.isError, isTrue);
-      expect(resTimeout.content, contains('Trợ lý AI'));
+      expect(resTimeout.content, contains('Ollama'));
       expect(resTimeout.content, isNot(contains('phân tích ảnh')));
 
-      // 2. INVALID_MODEL (502) -> not treated as timeout
+      // 2. HTTP 502 -> maps cleanly without image OCR confusion
       final mockInvalidModel = MockClient((_) async {
         return http.Response(
-          '{"success":false,"errorCode":"INVALID_MODEL"}',
+          '{"error":"model error"}',
           502,
           headers: {'content-type': 'application/json; charset=utf-8'},
         );
       });
       final svcInvalid = ExamPilotAiAssistantService(
-        httpClient: mockInvalidModel,
+        ollamaProvider: OllamaChatProvider(httpClient: mockInvalidModel),
         allowRemoteAi: true,
       );
       final resInvalid = await svcInvalid.sendMessage(
@@ -817,18 +825,18 @@ void main() {
         now: fixedNow,
       );
       expect(resInvalid.isError, isTrue);
-      expect(resInvalid.content, contains('model AI'));
+      expect(resInvalid.content, contains('HTTP 502'));
 
-      // 3. UPSTREAM_UNAVAILABLE (503) & RATE_LIMITED (429)
+      // 3. HTTP 503
       final mock503 = MockClient((_) async {
         return http.Response(
-          '{"success":false,"errorCode":"UPSTREAM_UNAVAILABLE"}',
+          '{"error":"service unavailable"}',
           503,
           headers: {'content-type': 'application/json; charset=utf-8'},
         );
       });
       final svc503 = ExamPilotAiAssistantService(
-        httpClient: mock503,
+        ollamaProvider: OllamaChatProvider(httpClient: mock503),
         allowRemoteAi: true,
       );
       final res503 = await svc503.sendMessage(
@@ -838,18 +846,18 @@ void main() {
         now: fixedNow,
       );
       expect(res503.isError, isTrue);
-      expect(res503.content, contains('quá tải'));
+      expect(res503.content, contains('HTTP 503'));
 
-      // 4. INVALID_RESPONSE (502) -> mapped cleanly
+      // 4. Empty Ollama response -> mapped cleanly
       final mockInvalidResp = MockClient((_) async {
         return http.Response(
-          '{"success":false,"errorCode":"INVALID_RESPONSE"}',
-          502,
+          '{"message":{"role":"assistant","content":""}}',
+          200,
           headers: {'content-type': 'application/json; charset=utf-8'},
         );
       });
       final svcInvalidResp = ExamPilotAiAssistantService(
-        httpClient: mockInvalidResp,
+        ollamaProvider: OllamaChatProvider(httpClient: mockInvalidResp),
         allowRemoteAi: true,
       );
       final resInvalidResp = await svcInvalidResp.sendMessage(
@@ -859,7 +867,7 @@ void main() {
         now: fixedNow,
       );
       expect(resInvalidResp.isError, isTrue);
-      expect(resInvalidResp.content, contains('không đúng định dạng'));
+      expect(resInvalidResp.content, contains('Ollama'));
 
       // 5. Client timeout > server budget (30s > 20s)
       expect(AiAssistantConfig.requestTimeout.inSeconds, greaterThan(20));
@@ -1014,21 +1022,21 @@ void main() {
       expect(r8.isConfirmed, isFalse);
     });
 
-    test('Remote Gemini schedulePlanRequest generates unconfirmed SmartTimetableProposal', () async {
-      final mockGemini = MockClient((_) async {
+    test('Natural study-plan request generates unconfirmed SmartTimetableProposal via SmartSchedulingEngine', () async {
+      final mockOllama = MockClient((_) async {
         return http.Response(
-          '{"success":true,"reply":"Mình đã tạo bản nháp kế hoạch ôn Giải tích 3 ngày.","intent":"create_study_plan","outOfScope":false,"needsClarification":false,"schedulePlanRequest":{"horizonDays":3,"maxDailyMinutes":60,"preferredSessionMinutes":60,"focusSubjectNames":["Giải tích"]}}',
+          '{"message":{"role":"assistant","content":"Mình đã tạo bản nháp kế hoạch ôn Giải tích."}}',
           200,
           headers: {'content-type': 'application/json; charset=utf-8'},
         );
       });
       final service = ExamPilotAiAssistantService(
-        httpClient: mockGemini,
+        ollamaProvider: OllamaChatProvider(httpClient: mockOllama),
         allowRemoteAi: true,
       );
 
       final res = await service.sendMessage(
-        userText: 'Tuần này tôi muốn dành thêm thời gian cho môn khó nhất.',
+        userText: 'Tuần này tôi muốn dành thêm thời gian cho môn Giải tích.',
         history: const [],
         data: makeSnapshot(),
         now: fixedNow,
@@ -1221,7 +1229,7 @@ void main() {
       expect(AiAssistantConfig.maxInFlightDevice, 2);
       expect(AiAssistantConfig.maxRequestsPerDayGlobal, 500);
       expect(AiAssistantConfig.maxOutputTokens, 1200);
-      expect(AiAssistantConfig.requestTimeout, const Duration(seconds: 40));
+      expect(AiAssistantConfig.requestTimeout, const Duration(seconds: 100));
 
       final guard = AiScopeAndTokenGuard();
       expect(guard.tryAcquireLocalRateLimit(now: fixedNow).allowed, isTrue);
@@ -1356,13 +1364,13 @@ void main() {
     test('4. Timeout (504) & Quota (429) messages do not ask user for shorter questions', () async {
       final mock504 = MockClient((_) async {
         return http.Response(
-          '{"success":false,"errorCode":"TIMEOUT"}',
+          '{"error":"timeout"}',
           504,
           headers: {'content-type': 'application/json; charset=utf-8'},
         );
       });
       final svc504 = ExamPilotAiAssistantService(
-        httpClient: mock504,
+        ollamaProvider: OllamaChatProvider(httpClient: mock504),
         allowRemoteAi: true,
       );
       final res504 = await svc504.sendMessage(
@@ -1376,13 +1384,13 @@ void main() {
 
       final mock429 = MockClient((_) async {
         return http.Response(
-          '{"success":false,"errorCode":"RATE_LIMITED"}',
+          '{"error":"rate_limited"}',
           429,
           headers: {'content-type': 'application/json; charset=utf-8'},
         );
       });
       final svc429 = ExamPilotAiAssistantService(
-        httpClient: mock429,
+        ollamaProvider: OllamaChatProvider(httpClient: mock429),
         allowRemoteAi: true,
       );
       final res429 = await svc429.sendMessage(
@@ -1392,7 +1400,7 @@ void main() {
         now: fixedNow,
       );
       expect(res429.isError, isTrue);
-      expect(res429.content, contains('giới hạn'));
+      expect(res429.content, contains('HTTP 429'));
     });
 
     testWidgets('5. AiMarkdownText renders bold/italic/lists cleanly without raw **', (tester) async {
@@ -1564,20 +1572,20 @@ void main() {
       }
     });
 
-    test('3. Multi-intent in one turn via Gemini (advice + new Subject/Task proposal)', () async {
-      final mockGemini = MockClient((_) async {
+    test('3. Multi-intent in one turn creates new Subject/Task proposal via SmartSchedulingEngine', () async {
+      final mockOllama = MockClient((_) async {
         return http.Response(
-          '{"success":true,"reply":"Với môn Hệ điều hành, bạn nên ưu tiên sơ đồ tiến trình và làm bài tập điều phối CPU trước. Mình cũng đã dựng sẵn lịch ôn 3 buổi cho bạn bên dưới.","intent":"create_study_plan","outOfScope":false,"needsClarification":false,"schedulePlanRequest":{"horizonDays":5,"requestedSessions":3,"preferredSessionMinutes":60,"focusSubjectNames":["Hệ điều hành"]}}',
+          '{"message":{"role":"assistant","content":"Với môn Hệ điều hành, bạn nên ưu tiên sơ đồ tiến trình."}}',
           200,
           headers: {'content-type': 'application/json; charset=utf-8'},
         );
       });
       final svc = ExamPilotAiAssistantService(
-        httpClient: mockGemini,
+        ollamaProvider: OllamaChatProvider(httpClient: mockOllama),
         allowRemoteAi: true,
       );
       final res = await svc.sendMessage(
-        userText: 'Tư vấn cách học hiệu quả môn Hệ điều hành và gợi ý lộ trình',
+        userText: 'Lập kế hoạch ôn môn Hệ điều hành 3 buổi trong 5 ngày',
         history: const [],
         data: makeSnapshot(),
         now: fixedNow,
@@ -1654,16 +1662,18 @@ void main() {
 
     test('6. General study advice without scheduling keywords is NOT blocked by Scope Guard', () async {
       var remoteCalls = 0;
-      final mockGemini = MockClient((_) async {
+      final mockOllama = MockClient((_) async {
         remoteCalls++;
-        return http.Response(
-          '{"success":true,"reply":"Phương pháp Pomodoro chia thời gian học thành các phiên 25 phút tập trung và 5 phút nghỉ để giảm mệt mỏi nhận thức.","intent":"study_qa","outOfScope":false,"needsClarification":false}',
+        return http.Response.bytes(
+          utf8.encode(
+            '{"message":{"role":"assistant","content":"Phương pháp Pomodoro chia thời gian học thành các phiên 25 phút tập trung và 5 phút nghỉ để giảm mệt mỏi nhận thức."}}',
+          ),
           200,
           headers: {'content-type': 'application/json; charset=utf-8'},
         );
       });
       final svc = ExamPilotAiAssistantService(
-        httpClient: mockGemini,
+        ollamaProvider: OllamaChatProvider(httpClient: mockOllama),
         allowRemoteAi: true,
       );
       final res = await svc.sendMessage(
@@ -1932,10 +1942,12 @@ void main() {
       final mockFlaky = MockClient((_) async {
         callCount++;
         if (callCount == 1) {
-          return http.Response('{"success":false,"errorCode":"TIMEOUT"}', 504);
+          return http.Response('{"error":"timeout"}', 504);
         }
-        return http.Response(
-          '{"success":true,"reply":"Bạn nên luyện viết JOIN trên dữ liệu mẫu mỗi ngày 30 phút.","intent":"study_qa","outOfScope":false,"needsClarification":false}',
+        return http.Response.bytes(
+          utf8.encode(
+            '{"message":{"role":"assistant","content":"Bạn nên luyện viết JOIN trên dữ liệu mẫu mỗi ngày 30 phút."}}',
+          ),
           200,
           headers: {'content-type': 'application/json; charset=utf-8'},
         );
@@ -1946,7 +1958,7 @@ void main() {
           home: AiAssistantScreen(
             dataSnapshot: makeSnapshot(),
             aiService: ExamPilotAiAssistantService(
-              httpClient: mockFlaky,
+              ollamaProvider: OllamaChatProvider(httpClient: mockFlaky),
               allowRemoteAi: true,
             ),
             onConfirmSmartTimetable: (sessions, _) async =>
@@ -2214,6 +2226,7 @@ void main() {
               _, {
               newSubject,
               newTask,
+              proposalId,
             }) async {
               if (newSubject != null) savedSubjects.add(newSubject);
               if (newTask != null) savedTasks.add(newTask);

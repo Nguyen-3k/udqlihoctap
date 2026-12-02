@@ -10,7 +10,7 @@ class AiAssistantConfig {
   static const int maxInFlightDevice = 2;
   static const int maxRequestsPerDayGlobal = 500;
   static const int recentTurnsToKeep = 10;
-  static const Duration requestTimeout = Duration(seconds: 40);
+  static const Duration requestTimeout = Duration(seconds: 100);
 
   static const List<String> quickSuggestions = [
     'Mình còn việc nào chưa xong và deadline gần nhất?',

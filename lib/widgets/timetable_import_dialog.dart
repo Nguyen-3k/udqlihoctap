@@ -74,7 +74,10 @@ class _TimetableImportDialogState extends State<TimetableImportDialog> {
       }
 
       final file = result.first;
-      _selectedFileName = file.name;
+      final resolvedName = file.name.trim().isNotEmpty
+          ? file.name.trim()
+          : (file.path?.split(RegExp(r'[/\\]')).last ?? 'timetable.xlsx');
+      _selectedFileName = resolvedName;
 
       Uint8List? fileBytes;
       try {
@@ -83,7 +86,8 @@ class _TimetableImportDialogState extends State<TimetableImportDialog> {
 
       if ((fileBytes == null || fileBytes.isEmpty) &&
           !kIsWeb &&
-          file.path != null) {
+          file.path != null &&
+          file.path!.isNotEmpty) {
         final f = io.File(file.path!);
         if (await f.exists()) {
           fileBytes = await f.readAsBytes();
@@ -106,7 +110,7 @@ class _TimetableImportDialogState extends State<TimetableImportDialog> {
 
       // Phân tích dữ liệu trong microtask
       await Future<void>.delayed(const Duration(milliseconds: 300));
-      _processFileBytes(fileBytes, file.name);
+      _processFileBytes(fileBytes, resolvedName);
     } catch (e) {
       if (!mounted) return;
       setState(() {

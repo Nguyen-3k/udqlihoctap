@@ -669,6 +669,108 @@ class PatternBasedTimetableTextParser implements ImageTimetableTextParser {
       }
     }
 
+    // Fallback A: Khi ML Kit tách từng ô thành nhiều block rời trên cùng 1 hàng ngang,
+    // gom các block theo tọa độ Y (centerY) rồi sắp xếp trái->phải.
+    if (result.isEmpty && structuredBlocks.isNotEmpty) {
+      final sorted = List<OcrTextBlock>.from(structuredBlocks)
+        ..sort((a, b) => a.centerY.compareTo(b.centerY));
+      final visualRows = <List<OcrTextBlock>>[];
+      for (final b in sorted) {
+        if (b.text.trim().isEmpty) continue;
+        if (visualRows.isEmpty) {
+          visualRows.add([b]);
+          continue;
+        }
+        final lastRow = visualRows.last;
+        final avgY =
+            lastRow.map((e) => e.centerY).reduce((x, y) => x + y) /
+            lastRow.length;
+        final tolerance = (b.height > 20 ? b.height : 20.0) * 0.85;
+        if ((b.centerY - avgY).abs() <= tolerance) {
+          lastRow.add(b);
+        } else {
+          visualRows.add([b]);
+        }
+      }
+
+      int? contextDay;
+      String? contextSession;
+      for (final row in visualRows) {
+        row.sort((a, b) => a.left.compareTo(b.left));
+        final rowText = row.map((e) => e.text.trim()).join('\n');
+        final detectedDay = _detectDayOfWeek(rowText);
+        if (detectedDay != null) contextDay = detectedDay;
+        final detectedSession = _detectSessionName(rowText);
+        if (detectedSession != null) contextSession = detectedSession;
+
+        if (_isNoiseOrHeader(rowText)) continue;
+        final item = _parseCourseCellText(
+          text: rowText,
+          forcedDay: detectedDay ?? contextDay,
+          sessionHint: detectedSession ?? contextSession,
+          rowIndex: rowIndex,
+          existingSubjects: existingSubjects,
+          existingSchedules: existingSchedules,
+        );
+        if (item != null) {
+          result.add(item);
+          rowIndex++;
+        }
+      }
+    }
+
+    // Fallback B: Quét từng dòng rawText với ngữ cảnh Thứ/Buổi trượt (cho ảnh chụp danh sách)
+    if (result.isEmpty && rawText.trim().isNotEmpty) {
+      final lines = rawText
+          .split(RegExp(r'\r?\n'))
+          .map((l) => l.trim())
+          .where((l) => l.isNotEmpty)
+          .toList();
+      int? contextDay;
+      String? contextSession;
+      for (int i = 0; i < lines.length; i++) {
+        final line = lines[i];
+        final d = _detectDayOfWeek(line);
+        if (d != null) contextDay = d;
+        final s = _detectSessionName(line);
+        if (s != null) contextSession = s;
+
+        final hasTimeOrPeriod =
+            _clockTimeRangeRegex.hasMatch(line) ||
+            _lessonPeriodRegex.hasMatch(line) ||
+            _parenthesizedPeriodRegex.hasMatch(line);
+        if (!hasTimeOrPeriod) continue;
+
+        final prevLine = (i > 0 && !_isNoiseOrHeader(lines[i - 1]))
+            ? lines[i - 1]
+            : '';
+        final nextLine =
+            (i + 1 < lines.length &&
+                !_clockTimeRangeRegex.hasMatch(lines[i + 1]) &&
+                !_isNoiseOrHeader(lines[i + 1]))
+            ? lines[i + 1]
+            : '';
+        final combined = [
+          if (prevLine.isNotEmpty) prevLine,
+          line,
+          if (nextLine.isNotEmpty) nextLine,
+        ].join('\n');
+
+        final item = _parseCourseCellText(
+          text: combined,
+          forcedDay: d ?? contextDay,
+          sessionHint: s ?? contextSession,
+          rowIndex: rowIndex,
+          existingSubjects: existingSubjects,
+          existingSchedules: existingSchedules,
+        );
+        if (item != null) {
+          result.add(item);
+          rowIndex++;
+        }
+      }
+    }
+
     _detectIntraBatchConflicts(result);
     return result;
   }
@@ -1040,7 +1142,14 @@ class PatternBasedTimetableTextParser implements ImageTimetableTextParser {
       }
 
       // Thứ hai / Thứ 2 / T2 / Mon / Monday
-      if (t == 't2' || t == 'mon' || t == 'monday') return 1;
+      if (t == 't2' || t == 'thứ2' || t == 'thu2' || t == 'mon' || t == 'monday') {
+        return 1;
+      }
+      if (t == 't3' || t == 'thứ3' || t == 'thu3') return 2;
+      if (t == 't4' || t == 'thứ4' || t == 'thu4') return 3;
+      if (t == 't5' || t == 'thứ5' || t == 'thu5') return 4;
+      if (t == 't6' || t == 'thứ6' || t == 'thu6') return 5;
+      if (t == 't7' || t == 'thứ7' || t == 'thu7') return 6;
       if ((t == 'thứ' || t == 'thu') && i + 1 < tokens.length) {
         final next = tokens[i + 1];
         if (next == '2' || next == 'hai') return 1;

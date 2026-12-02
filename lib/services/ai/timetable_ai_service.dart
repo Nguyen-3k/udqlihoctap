@@ -307,19 +307,14 @@ class SupabaseTimetableAiService implements TimetableAiService {
           errorCode: 'GEMINI_UNAVAILABLE',
         );
       } else if (statusCode >= 500) {
-        try {
-          final decoded = jsonDecode(bodyUtf8);
-          final err =
-              decoded['error']?.toString() ?? decoded['message']?.toString();
-          final code = decoded['errorCode']?.toString() ?? 'SERVER_ERROR';
-          if (err != null && err.isNotEmpty) {
-            return AiTimetableResult.error(err, errorCode: code);
-          }
-        } catch (_) {}
-        return AiTimetableResult.error(
+        final serverErr = _extractServerError(
+          bodyUtf8,
           'Dịch vụ Supabase Edge Function hoặc Gemini AI tạm thời gặp sự cố ($statusCode). '
           'Vui lòng thử lại sau.',
-          errorCode: 'SERVER_ERROR',
+        );
+        return AiTimetableResult.error(
+          serverErr.message,
+          errorCode: serverErr.errorCode,
         );
       }
 
@@ -439,9 +434,13 @@ class SupabaseTimetableAiService implements TimetableAiService {
           errorCode: 'GEMINI_UNAVAILABLE',
         );
       } else if (statusCode >= 500) {
-        return AiExamResult.error(
+        final serverErr = _extractServerError(
+          bodyUtf8,
           'Dịch vụ Supabase Edge Function hoặc Gemini AI tạm thời gặp sự cố ($statusCode).',
-          errorCode: 'SERVER_ERROR',
+        );
+        return AiExamResult.error(
+          serverErr.message,
+          errorCode: serverErr.errorCode,
         );
       }
 
@@ -559,9 +558,13 @@ class SupabaseTimetableAiService implements TimetableAiService {
           errorCode: 'GEMINI_UNAVAILABLE',
         );
       } else if (statusCode >= 500) {
-        return AiSubjectResult.error(
+        final serverErr = _extractServerError(
+          bodyUtf8,
           'Dịch vụ Supabase Edge Function hoặc Gemini AI tạm thời gặp sự cố ($statusCode).',
-          errorCode: 'SERVER_ERROR',
+        );
+        return AiSubjectResult.error(
+          serverErr.message,
+          errorCode: serverErr.errorCode,
         );
       }
 
@@ -731,5 +734,23 @@ class SupabaseTimetableAiService implements TimetableAiService {
         errorCode: 'NETWORK_ERROR',
       );
     }
+  }
+
+  ({String message, String errorCode}) _extractServerError(
+    String bodyUtf8,
+    String fallbackMessage,
+  ) {
+    try {
+      final decoded = jsonDecode(bodyUtf8);
+      if (decoded is Map<String, dynamic>) {
+        final err =
+            decoded['error']?.toString() ?? decoded['message']?.toString();
+        final code = decoded['errorCode']?.toString() ?? 'SERVER_ERROR';
+        if (err != null && err.trim().isNotEmpty) {
+          return (message: err.trim(), errorCode: code);
+        }
+      }
+    } catch (_) {}
+    return (message: fallbackMessage, errorCode: 'SERVER_ERROR');
   }
 }
